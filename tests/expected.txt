@@ -1,1 +1,2 @@
-build.sh 0 6 1
+build.sh 0 4 0
+run_isa.sh 0 51 0

@@ -1,6 +1,13 @@
 // ============================================================================
-// tb_kavacha_ft.sv — Lockstep testbench. PASS requires tohost==1 AND that the
-// dual-core comparator never flagged a fault.
+// tb_kavacha_ft.sv — Lockstep testbench.
+//   +INJECT absent : PASS requires tohost==1 AND that the dual-core comparator
+//                    never flagged a fault.
+//   +INJECT=1      : a fault is forced into the checker core, so PASS requires
+//                    the comparator to DETECT it. Reaching tohost with the
+//                    comparator still quiet means the injected fault went
+//                    unnoticed, which is a FAIL.
+// Either way the last verdict line is "[TB] PASS ..." or "[TB] FAIL ..." and
+// build.sh turns that into the script's exit code.
 // ============================================================================
 `timescale 1ns/1ps
 module tb_kavacha_ft;
@@ -38,15 +45,18 @@ module tb_kavacha_ft;
   always @(posedge clk) begin
     if (!rst) cycle <= cycle + 1;
     if (!rst && fault) begin
-      $display("[TB] FAULT — lockstep divergence detected at cycle %0d", cycle);
-      $display("[TB] FAIL"); $finish;
+      $display("[TB] lockstep divergence detected at cycle %0d", cycle);
+      if (inject) $display("[TB] PASS — injected fault detected by the comparator");
+      else        $display("[TB] FAIL — unexpected lockstep divergence");
+      $finish;
     end
     if (tohost_we) begin
       $display("[TB] tohost write: 0x%08x at cycle %0d (fault=%0b)", tohost, cycle, fault);
-      if (tohost==32'd1 && !fault) $display("[TB] PASS — result correct, lockstep clean");
-      else $display("[TB] FAIL");
+      if (inject)                  $display("[TB] FAIL — injected fault was not detected");
+      else if (tohost==32'd1)      $display("[TB] PASS — result correct, lockstep clean");
+      else                         $display("[TB] FAIL — wrong tohost value");
       $finish;
     end
-    if (cycle > 200000) begin $display("[TB] TIMEOUT"); $finish; end
+    if (cycle > 200000) begin $display("[TB] FAIL — TIMEOUT"); $finish; end
   end
 endmodule

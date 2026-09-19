@@ -59,6 +59,6 @@ module tb_kavacha_ft_tmr;
       end
       $finish;
     end
-    if (cycle>200000) begin $display("[TMR] TIMEOUT"); $finish; end
+    if (cycle>200000) begin $display("[TMR] FAIL — TIMEOUT"); $finish; end
   end
 endmodule
