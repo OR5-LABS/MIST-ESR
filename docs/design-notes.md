@@ -1,0 +1,63 @@
+<p align="center"><a href="https://or5.org"><img src="assets/or5-logo.png" alt="OR5 Labs" width="120"></a></p>
+
+# Kavacha-FT
+
+**Fault-tolerant lockstep SoC built from Kavacha cores**. Part of the OR5 Labs AstraV core family.
+
+[![CI](https://github.com/OR5-LABS/kavacha-ft/actions/workflows/ci.yml/badge.svg)](https://github.com/OR5-LABS/kavacha-ft/actions/workflows/ci.yml)
+
+> **Status: research prototype.** It builds and passes its own self-checking simulations (see [Test status](#test-status)). It has not been through architectural compliance testing, formal verification or silicon, and is not yet production-ready.
+
+## Purpose
+
+The family's safety core: redundant Kavacha cores detect (dual lockstep) or mask (triple modular redundancy) a fault in one core.
+
+| | |
+|---|---|
+| ISA | RV32IMC (Kavacha) |
+| Specialty | Lockstep and TMR for safety-critical use. |
+| License | MIT |
+
+## Microarchitecture
+
+- Dual-core lockstep SoC: two identical cores run the same stream; a cycle-by-cycle comparator raises `lockstep_err` and a sticky `fault`.
+- Only core 0 drives memory; core 1 is the checker.
+- TMR SoC variant: fault injection into one core is masked and the program still passes.
+
+## Build and test
+
+Requirements: Icarus Verilog 12, Python 3 (with `numpy` for the FPU vectors), and a RISC-V GCC. Scripts look for `riscv-none-elf-gcc` on `PATH`, or in the directory given by `RISCV_TC`. On Ubuntu, `gcc-riscv64-unknown-elf` works once aliased to the `riscv-none-elf-` prefix (see `.github/workflows/ci.yml`).
+
+```bash
+./run_tests.sh             # run every test and compare with tests/expected.txt
+./run_tests.sh --baseline  # re-record the baseline after an intended change
+```
+
+`run_tests.sh` compares each script's exit code and PASS/FAIL verdict counts with the recorded baseline, because most testbenches end with `$finish` and exit 0 even on failure. Some tests include deliberate negative controls, so a baseline can contain expected FAIL lines.
+
+## Test status
+
+Recorded in an Ubuntu 24.04 container (Icarus Verilog 12, GCC 13.2 for RISC-V) on 19 September 2026.
+
+| Script | Exit | PASS lines | FAIL lines | Result |
+|---|---|---|---|---|
+| `build.sh` | 0 | 6 | 1 | Pass (baseline) |
+
+## Known limitations
+
+- Uses an AstraV-era Kavacha snapshot, not the current [OR5-LABS/kavacha](https://github.com/OR5-LABS/kavacha).
+- No safety certification (ISO 26262, DO-254) has been attempted.
+- No riscv-arch-test (RISCOF) results, riscv-formal proofs, coverage data, FPGA timing closure or ASIC results are published yet.
+
+## Vendored dependencies
+
+- Kavacha RTL (AstraV-era snapshot) is vendored in `shared/kavacha/rtl/`.
+- Stateless datapath leaf cells from the AstraV-era Gandiva (ALU, multiply/divide, register file, immediate generator and related packages) are vendored in `shared/gandiva/rtl/`. They are an older snapshot and are **not** kept in sync with [OR5-LABS/gandiva](https://github.com/OR5-LABS/gandiva).
+
+## The AstraV family
+
+See [or5.org](https://or5.org) and the other OR5-LABS repositories. Each core has a distinct role; pick the one whose purpose matches your workload.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
