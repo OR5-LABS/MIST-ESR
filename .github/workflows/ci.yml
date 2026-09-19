@@ -27,6 +27,9 @@ jobs:
           echo "RISCV_TC=$HOME/rvtc" >> "$GITHUB_ENV"
           echo "$HOME/rvtc" >> "$GITHUB_PATH"
 
+      - name: Official riscv-tests (rv32ui, rv32um, rv32uc) on the lockstep SoC
+        run: bash run_isa.sh
+
       - name: Run tests
         run: bash run_tests.sh
 
