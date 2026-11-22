@@ -162,7 +162,7 @@ MIST-ESR/
 │   └── mist_esr_isa_soc.sv   # Compliance evaluation lockstep SoC
 ├── shared/                     # Shared processor IP & leaf cells (UNTOUCHED)
 │   ├── mist_es/rtl/            # MIST-ES RV32IMC core implementation
-│   └── gandiva/rtl/            # Shared ALU, CSR, MULDIV, ImmGen, RVC, PMP
+│   └── three_sipp_esr/rtl/            # Shared ALU, CSR, MULDIV, ImmGen, RVC, PMP
 ├── bench/                      # Verilator Bare-Metal Benchmarking Framework
 │   ├── verilator/              # Cycle-accurate bench_top wrapper & C++ harness
 │   ├── common/                 # Bare-metal runtime (crt0.S, printf.c, bench.ld)
