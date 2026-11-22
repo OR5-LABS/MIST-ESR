@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # run_isa.sh — build and run the OFFICIAL riscv-tests (rv32ui, rv32um, rv32uc)
-# on the Kavacha-FT dual-core LOCKSTEP SoC. A test only counts as PASS when the
+# on the Kavacha-FT dual-core LOCKSTEP SoC under Verilator. A test only counts as PASS when the
 # program writes tohost==1 AND the lockstep comparator never flagged a
 # divergence (see tb/tb_kavacha_ft_isa.sv).
 #
@@ -14,14 +14,26 @@
 set -uo pipefail
 cd "$(dirname "$0")"
 
-TC="${RISCV_TC:-$(dirname "$(command -v riscv-none-elf-gcc || echo /opt/riscv/bin/riscv-none-elf-gcc)")}"
-GCC="${GCC:-$TC/riscv-none-elf-gcc}"; OBJCOPY="${OBJCOPY:-$TC/riscv-none-elf-objcopy}"
-IVL="${IVERILOG:-iverilog}"; VVP="${VVP:-vvp}"
+# toolchain auto-detection
+if [ -z "${RISCV_GCC:-}" ]; then
+  for cand in riscv64-unknown-elf-gcc riscv-none-elf-gcc riscv64-elf-gcc riscv32-unknown-elf-gcc; do
+    if command -v "$cand" >/dev/null 2>&1; then
+      RISCV_GCC="$cand"
+      break
+    fi
+  done
+fi
+GCC="${RISCV_GCC:-riscv-none-elf-gcc}"
+PREFIX="${GCC%gcc}"
+OBJCOPY="${PREFIX}objcopy"
+PYTHON="${PYTHON:-$(command -v python3 || command -v python)}"
+VERILATOR="${VERILATOR:-verilator}"
+
 G=shared/gandiva/rtl; K=shared/kavacha/rtl
 CMP=third_party/compliance
 DIRS="${*:-rv32ui rv32um rv32uc}"
 BUILD=build/isa
-mkdir -p "$BUILD" sim
+mkdir -p "$BUILD" sim build/test-logs
 
 # Tests that cannot run on this SoC, with the reason. They are reported as
 # SKIP and are never silently dropped.
@@ -32,13 +44,15 @@ skip_reason() {
 }
 
 echo "== Building the lockstep ISA simulation =="
-if ! $IVL -g2012 -I "$G" -I "$K" -I rtl -o sim/tb_kavacha_ft_isa \
-      "$G/gandiva_pkg.sv" "$G/gandiva_alu.sv" "$G/gandiva_regfile.sv" \
-      "$G/gandiva_muldiv.sv" "$G/gandiva_csr.sv" "$G/gandiva_rvc.sv" \
-      "$G/gandiva_immgen.sv" "$G/gandiva_branch.sv" "$G/gandiva_decode.sv" \
-      "$G/gandiva_pmp.sv" "$K/kavacha_core.sv" \
-      rtl/kavacha_ft_isa_soc.sv tb/tb_kavacha_ft_isa.sv 2>"$BUILD/iverilog.log"; then
-  echo "ERROR: simulation build failed"; cat "$BUILD/iverilog.log"; exit 1
+if [ ! -x sim/Vtb_kavacha_ft_isa ] || [ "$G/gandiva_pkg.sv" -nt sim/Vtb_kavacha_ft_isa ] || [ "$K/kavacha_core.sv" -nt sim/Vtb_kavacha_ft_isa ] || [ rtl/kavacha_ft_isa_soc.sv -nt sim/Vtb_kavacha_ft_isa ] || [ tb/tb_kavacha_ft_isa.sv -nt sim/Vtb_kavacha_ft_isa ]; then
+  if ! "$VERILATOR" --binary --timing -Wno-fatal -I"$G" -I"$K" -Irtl \
+        "$G/gandiva_pkg.sv" "$G/gandiva_alu.sv" "$G/gandiva_regfile.sv" \
+        "$G/gandiva_muldiv.sv" "$G/gandiva_csr.sv" "$G/gandiva_rvc.sv" \
+        "$G/gandiva_immgen.sv" "$G/gandiva_branch.sv" "$G/gandiva_decode.sv" \
+        "$G/gandiva_pmp.sv" "$K/kavacha_core.sv" \
+        rtl/kavacha_ft_isa_soc.sv tb/tb_kavacha_ft_isa.sv -o ../sim/Vtb_kavacha_ft_isa 2>"$BUILD/verilator.log"; then
+    echo "ERROR: simulation build failed"; cat "$BUILD/verilator.log"; exit 1
+  fi
 fi
 
 pass=0; fail=0; skip=0; failed=""; skipped=""
@@ -59,8 +73,8 @@ for d in $DIRS; do
       fail=$((fail+1)); failed="$failed $d/$t(build)"; continue
     fi
     $OBJCOPY -O binary "$BUILD/$t.elf" "$BUILD/$t.bin"
-    python3 tools/bin2hex.py "$BUILD/$t.bin" "$BUILD/$t.hex" >/dev/null
-    res=$($VVP sim/tb_kavacha_ft_isa +HEX="$BUILD/$t.hex" 2>/dev/null | grep -a "RESULT:")
+    "$PYTHON" tools/bin2hex.py "$BUILD/$t.bin" "$BUILD/$t.hex" >/dev/null
+    res=$(./sim/Vtb_kavacha_ft_isa +HEX="$(pwd)/$BUILD/$t.hex" 2>/dev/null | grep -a "RESULT:")
     if [ "$res" = "RESULT: PASS" ]; then
       printf "  %-18s PASS\n" "$d/$t"; pass=$((pass+1))
     else

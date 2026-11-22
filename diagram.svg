@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 460" font-family="Helvetica, Arial, sans-serif" font-size="14">
+<defs>
+<marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#d62828"/></marker>
+<marker id="k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#444"/></marker>
+<marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d3557"/></marker>
+<marker id="warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e11d48"/></marker>
+</defs>
+<rect width="960" height="460" fill="#ffffff"/>
+<text transform="translate(30 230) rotate(-90)" text-anchor="middle" font-size="24" font-weight="bold" fill="#111">MIST-ESR (Dual Lockstep &amp; TMR)</text>
+<g transform="translate(35 0)">
+
+<!-- Left Side: Redundant Cores -->
+<g transform="translate(10 15)">
+  <rect width="430" height="425" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="215" y="30" text-anchor="middle" font-size="16" font-weight="bold" fill="#1e293b">Redundant Processing Elements</text>
+
+  <!-- Core 0 (Primary) -->
+  <g transform="translate(20 50)">
+    <rect width="390" height="150" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="2"/>
+    <text x="195" y="25" text-anchor="middle" font-size="14" font-weight="bold" fill="#1d4ed8">Core 0 — Primary Hart (RV32IMC)</text>
+    
+    <g transform="translate(15 45)">
+      <rect width="80" height="40" rx="4" fill="#ffffff" stroke="#3b82f6" stroke-width="1"/>
+      <text x="40" y="24" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e40af">FETCH</text>
+    </g>
+    <line x1="95" y1="65" x2="120" y2="65" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#k)"/>
+    
+    <g transform="translate(120 45)">
+      <rect width="80" height="40" rx="4" fill="#ffffff" stroke="#3b82f6" stroke-width="1"/>
+      <text x="40" y="24" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e40af">EXEC</text>
+    </g>
+    <line x1="200" y1="65" x2="225" y2="65" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#k)"/>
+
+    <g transform="translate(225 45)">
+      <rect width="145" height="40" rx="4" fill="#ffffff" stroke="#3b82f6" stroke-width="1"/>
+      <text x="72" y="24" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e40af">LOAD / STORE / MD</text>
+    </g>
+
+    <text x="195" y="125" text-anchor="middle" font-size="11" fill="#475569">• Drives external memory bus · Emits fetch/data/retire signals</text>
+  </g>
+
+  <!-- Core 1 (Checker) -->
+  <g transform="translate(20 230)">
+    <rect width="390" height="150" rx="8" fill="#fdf4ff" stroke="#c026d3" stroke-width="2"/>
+    <text x="195" y="25" text-anchor="middle" font-size="14" font-weight="bold" fill="#86198f">Core 1 — Checker Hart (Shadow Execution)</text>
+    
+    <g transform="translate(15 45)">
+      <rect width="80" height="40" rx="4" fill="#ffffff" stroke="#c026d3" stroke-width="1"/>
+      <text x="40" y="24" text-anchor="middle" font-size="11" font-weight="bold" fill="#701a75">FETCH</text>
+    </g>
+    <line x1="95" y1="65" x2="120" y2="65" stroke="#c026d3" stroke-width="1.5" marker-end="url(#k)"/>
+    
+    <g transform="translate(120 45)">
+      <rect width="80" height="40" rx="4" fill="#ffffff" stroke="#c026d3" stroke-width="1"/>
+      <text x="40" y="24" text-anchor="middle" font-size="11" font-weight="bold" fill="#701a75">EXEC</text>
+    </g>
+    <line x1="200" y1="65" x2="225" y2="65" stroke="#c026d3" stroke-width="1.5" marker-end="url(#k)"/>
+
+    <g transform="translate(225 45)">
+      <rect width="145" height="40" rx="4" fill="#ffffff" stroke="#c026d3" stroke-width="1"/>
+      <text x="72" y="24" text-anchor="middle" font-size="11" font-weight="bold" fill="#701a75">LOAD / STORE / MD</text>
+    </g>
+
+    <text x="195" y="125" text-anchor="middle" font-size="11" fill="#475569">• Isolated shadow execution · Output bus gated from DRAM</text>
+  </g>
+</g>
+
+<!-- Center: Real-Time Lockstep Comparator & Fault Latch -->
+<g transform="translate(465 15)">
+  <rect width="455" height="425" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="227" y="30" text-anchor="middle" font-size="16" font-weight="bold" fill="#1e293b">Lockstep Comparator &amp; Safety Control</text>
+
+  <!-- Cycle-by-cycle Comparator Block -->
+  <g transform="translate(20 50)">
+    <rect width="415" height="150" rx="8" fill="#fff1f2" stroke="#e11d48" stroke-width="2"/>
+    <text x="207" y="25" text-anchor="middle" font-size="14" font-weight="bold" fill="#be123c">Cycle-Accurate Lockstep Comparator</text>
+    
+    <g transform="translate(15 45)">
+      <rect width="185" height="30" rx="4" fill="#ffffff" stroke="#e11d48" stroke-width="1"/>
+      <text x="92" y="20" text-anchor="middle" font-size="10" fill="#9f1239">i_addr0 == i_addr1</text>
+    </g>
+    <g transform="translate(215 45)">
+      <rect width="185" height="30" rx="4" fill="#ffffff" stroke="#e11d48" stroke-width="1"/>
+      <text x="92" y="20" text-anchor="middle" font-size="10" fill="#9f1239">d_addr0 == d_addr1</text>
+    </g>
+    <g transform="translate(15 85)">
+      <rect width="185" height="30" rx="4" fill="#ffffff" stroke="#e11d48" stroke-width="1"/>
+      <text x="92" y="20" text-anchor="middle" font-size="10" fill="#9f1239">d_we0 == d_we1 &amp; be0 == be1</text>
+    </g>
+    <g transform="translate(215 85)">
+      <rect width="185" height="30" rx="4" fill="#ffffff" stroke="#e11d48" stroke-width="1"/>
+      <text x="92" y="20" text-anchor="middle" font-size="10" fill="#9f1239">d_wdata0 == d_wdata1</text>
+    </g>
+    <text x="207" y="135" text-anchor="middle" font-size="11" font-weight="bold" fill="#be123c">rv0==rv1 &amp;&amp; rpc0==rpc1 &amp;&amp; rin0==rin1 &amp;&amp; rval0==rval1</text>
+  </g>
+
+  <!-- Fault Latch & Alarm -->
+  <g transform="translate(20 220)">
+    <rect width="415" height="85" rx="8" fill="#fef2f2" stroke="#b91c1c" stroke-width="2"/>
+    <text x="207" y="25" text-anchor="middle" font-size="13" font-weight="bold" fill="#991b1b">Fault Detection &amp; Status Flags</text>
+    <text x="20" y="52" font-size="11" fill="#7f1d1d">• <b>lockstep_err</b>: Pulses HIGH on the exact cycle divergence occurs</text>
+    <text x="20" y="72" font-size="11" fill="#7f1d1d">• <b>fault</b>: Sticky latched alarm; halts execution / alerts safety supervisor</text>
+  </g>
+
+  <!-- TMR Voter Option -->
+  <g transform="translate(20 325)">
+    <rect width="415" height="95" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+    <text x="207" y="22" text-anchor="middle" font-size="13" font-weight="bold" fill="#047857">TMR Mode (Triple Modular Redundancy)</text>
+    <text x="20" y="48" font-size="11" fill="#065f46">• 3 redundant cores with 2-of-3 majority voting logic</text>
+    <text x="20" y="68" font-size="11" fill="#065f46">• Automatic fault masking: single-core SEU upset is transparently corrected</text>
+    <text x="20" y="88" font-size="11" fill="#065f46">• Uninterrupted continuous execution during radiation / transient faults</text>
+  </g>
+</g>
+
+</g>
+</svg>
