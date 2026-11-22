@@ -1,18 +1,18 @@
 // Minimal bare-metal (machine-mode) environment that lets the official
-// riscv-tests ISA suite run on the Kavacha-FT lockstep SoC.
+// riscv-tests ISA suite run on the MIST-ESR lockstep SoC.
 //
 //   PASS               writes 1 to tohost (0x2000_0000)
 //   FAIL               writes (TESTNUM<<1)|1
 //   any unexpected trap writes 0x1337
 //
-// tb/tb_kavacha_ft_isa.sv watches tohost and the lockstep comparator. Code and
+// tb/tb_mist_esr_isa.sv watches tohost and the lockstep comparator. Code and
 // data link contiguously at 0x8000_0000 into one unified read/write RAM (see
-// link.ld and rtl/kavacha_ft_isa_soc.sv).
+// link.ld and rtl/mist_esr_isa_soc.sv).
 //
 // Written for this repository (MIT, see ../../../LICENSE). The riscv-tests
 // sources under ../riscv-tests are upstream and carry their own LICENSE.
-#ifndef _ENV_KAVACHA_FT_TEST_H
-#define _ENV_KAVACHA_FT_TEST_H
+#ifndef _ENV_MIST_ESR_TEST_H
+#define _ENV_MIST_ESR_TEST_H
 
 #define TESTNUM gp
 

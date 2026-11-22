@@ -90,10 +90,10 @@ VERILATOR_CPP := verilator/main.cpp
 
 SIM_BIN := $(V_BUILD_DIR)/Vbench_top
 
-.PHONY: verilator verilator-mist_esr verilator-kavacha_ft
+.PHONY: verilator verilator-mist_esr verilator-mist_esr
 verilator: $(SIM_BIN)
 verilator-mist_esr: $(SIM_BIN)
-verilator-kavacha_ft: $(SIM_BIN)
+verilator-mist_esr: $(SIM_BIN)
 
 $(SIM_BIN): $(VERILATOR_SV:%=$(ROOT_DIR)/%) $(BENCH_DIR)/$(VERILATOR_CPP) | $(SIM_DIR)
 	@echo "[VERILATOR] Building MIST-ESR simulation model..."
@@ -204,27 +204,27 @@ $(DHRYSTONE_ELF): $(DHRYSTONE_SRCS) $(CRT0)
 # ---- Run Targets ------------------------------------------------------------
 TIMEOUT_CYCLES ?= 2000000000
 
-.PHONY: run-coremark run-mist_esr-coremark run-kavacha_ft-coremark
+.PHONY: run-coremark run-mist_esr-coremark run-mist_esr-coremark
 run-coremark: run-mist_esr-coremark
-run-kavacha_ft-coremark: run-mist_esr-coremark
+run-mist_esr-coremark: run-mist_esr-coremark
 run-mist_esr-coremark: $(SIM_BIN) $(COREMARK_HEX) | $(MIST_ESR_RESULTS) $(RESULTS_DIR)
 	@echo "[RUN/MIST-ESR] CoreMark..."
 	set -o pipefail; $(SIM_BIN) --hex $(COREMARK_HEX) --name coremark \
 	    --max-cycles $(TIMEOUT_CYCLES) \
 	    | tee $(MIST_ESR_RESULTS)/coremark.log
 
-.PHONY: run-dhrystone run-mist_esr-dhrystone run-kavacha_ft-dhrystone
+.PHONY: run-dhrystone run-mist_esr-dhrystone run-mist_esr-dhrystone
 run-dhrystone: run-mist_esr-dhrystone
-run-kavacha_ft-dhrystone: run-mist_esr-dhrystone
+run-mist_esr-dhrystone: run-mist_esr-dhrystone
 run-mist_esr-dhrystone: $(SIM_BIN) $(DHRYSTONE_HEX) | $(MIST_ESR_RESULTS) $(RESULTS_DIR)
 	@echo "[RUN/MIST-ESR] Dhrystone..."
 	set -o pipefail; $(SIM_BIN) --hex $(DHRYSTONE_HEX) --name dhrystone \
 	    --max-cycles $(TIMEOUT_CYCLES) \
 	    | tee $(MIST_ESR_RESULTS)/dhrystone.log
 
-.PHONY: run-mist_esr run-kavacha_ft run-all
+.PHONY: run-mist_esr run-mist_esr run-all
 run-mist_esr: run-mist_esr-coremark run-mist_esr-dhrystone
-run-kavacha_ft: run-mist_esr
+run-mist_esr: run-mist_esr
 run-all: run-mist_esr
 
 $(RESULTS_DIR):

@@ -1,5 +1,5 @@
 // ============================================================================
-// tb_kavacha_ft.sv — Lockstep testbench.
+// tb_mist_esr.sv — Lockstep testbench.
 //   +INJECT absent : PASS requires tohost==1 AND that the dual-core comparator
 //                    never flagged a fault.
 //   +INJECT=1      : a fault is forced into the checker core, so PASS requires
@@ -10,13 +10,13 @@
 // build.sh turns that into the script's exit code.
 // ============================================================================
 `timescale 1ns/1ps
-module tb_kavacha_ft;
+module tb_mist_esr;
   logic clk=0; always #5 clk=~clk;
   logic rst;
   logic [31:0] tohost; logic tohost_we, lockstep_err, fault;
   logic rv, rwe; logic [31:0] rpc, rin, rval; logic [4:0] rrd;
 
-  kavacha_ft_soc dut (
+  mist_esr_soc dut (
     .clk(clk), .rst(rst), .tohost(tohost), .tohost_we(tohost_we),
     .lockstep_err(lockstep_err), .fault(fault),
     .retire_valid(rv), .retire_pc(rpc), .retire_instr(rin),

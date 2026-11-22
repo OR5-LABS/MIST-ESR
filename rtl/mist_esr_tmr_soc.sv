@@ -1,5 +1,5 @@
 // ============================================================================
-// kavacha_ft_tmr_soc.sv — TRIPLE-MODULAR-REDUNDANT (TMR) fault-TOLERANT SoC.
+// mist_esr_tmr_soc.sv — TRIPLE-MODULAR-REDUNDANT (TMR) fault-TOLERANT SoC.
 //
 // Where the dual-core lockstep SoC only *detects* divergence, TMR *corrects* it:
 // three identical Kavacha cores run the same stream, and a bitwise majority
@@ -16,7 +16,7 @@
 // ============================================================================
 `include "gandiva_pkg.sv"
 
-module kavacha_ft_tmr_soc
+module mist_esr_tmr_soc
   import gandiva_pkg::*;
 #(
   parameter int unsigned IMEM_WORDS = 8192,

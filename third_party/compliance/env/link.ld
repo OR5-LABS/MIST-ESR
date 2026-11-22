@@ -1,5 +1,5 @@
-/* Kavacha-FT compliance link script — every section contiguous at 0x8000_0000
-   into the single unified RAM of rtl/kavacha_ft_isa_soc.sv (instructions and
+/* MIST-ESR compliance link script — every section contiguous at 0x8000_0000
+   into the single unified RAM of rtl/mist_esr_isa_soc.sv (instructions and
    data together, as the official riscv-tests expect).
 
    Written for this repository (MIT, see ../../../LICENSE). The riscv-tests

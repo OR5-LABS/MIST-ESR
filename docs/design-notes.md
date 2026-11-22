@@ -1,6 +1,6 @@
 <p align="center"><a href="https://or5.org"><img src="assets/or5-logo.png" alt="OR5 Labs" width="120"></a></p>
 
-# Kavacha-FT
+# MIST-ESR
 
 **Fault-tolerant lockstep SoC built from Kavacha cores**. Part of the OR5 Labs AstraV core family.
 

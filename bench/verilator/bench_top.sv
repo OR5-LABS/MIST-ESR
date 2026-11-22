@@ -1,5 +1,5 @@
 // =============================================================================
-// bench_top.sv — Benchmark SoC wrapper for Verilator (Kavacha-FT Dual Lockstep).
+// bench_top.sv — Benchmark SoC wrapper for Verilator (MIST-ESR Dual Lockstep).
 // =============================================================================
 `include "gandiva_pkg.sv"
 

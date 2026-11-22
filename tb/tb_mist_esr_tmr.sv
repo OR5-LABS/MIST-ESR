@@ -1,5 +1,5 @@
 // ============================================================================
-// tb_kavacha_ft_tmr.sv — TMR testbench. Unlike lockstep (which only detects),
+// tb_mist_esr_tmr.sv — TMR testbench. Unlike lockstep (which only detects),
 // TMR must CORRECT a single-core fault: with a fault forced into core2, the
 // voted output must still be right and the program must still PASS.
 //   clean  : tohost==1, no fault ever.
@@ -7,14 +7,14 @@
 //            never uncorrectable.
 // ============================================================================
 `timescale 1ns/1ps
-module tb_kavacha_ft_tmr;
+module tb_mist_esr_tmr;
   logic clk=0; always #5 clk=~clk;
   logic rst;
   logic [31:0] tohost; logic tohost_we;
   logic fault_corrected; logic [2:0] fault_core; logic uncorrectable, fault_unc;
   logic rv, rwe; logic [4:0] rrd; logic [31:0] rpc, rin, rval;
 
-  kavacha_ft_tmr_soc dut(
+  mist_esr_tmr_soc dut(
     .clk(clk), .rst(rst), .tohost(tohost), .tohost_we(tohost_we),
     .fault_corrected(fault_corrected), .fault_core(fault_core),
     .uncorrectable(uncorrectable), .fault_unc(fault_unc),
