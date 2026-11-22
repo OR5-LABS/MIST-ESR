@@ -1,5 +1,5 @@
 // ============================================================================
-// kavacha_ft_soc.sv — Fault-tolerant LOCKSTEP SoC (SHAKTI F-class / Cortex-R
+// mist_esr_soc.sv — Fault-tolerant LOCKSTEP SoC (SHAKTI F-class / Cortex-R
 // archetype). Two identical Kavacha cores execute the same instruction stream
 // on identical inputs; a cycle-by-cycle comparator raises `lockstep_err` on any
 // divergence of memory or retire behaviour and latches a sticky `fault`.
@@ -10,7 +10,7 @@
 // ============================================================================
 `include "gandiva_pkg.sv"
 
-module kavacha_ft_soc
+module mist_esr_soc
   import gandiva_pkg::*;
 #(
   parameter int unsigned IMEM_WORDS = 8192,

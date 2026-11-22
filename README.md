@@ -157,9 +157,9 @@ make bench
 ```
 MIST-ESR/
 ├── rtl/                        # Synthesizable SystemVerilog RTL (UNTOUCHED)
-│   ├── kavacha_ft_soc.sv       # Dual-Core Lockstep (DCLS) safety SoC
-│   ├── kavacha_ft_tmr_soc.sv   # Triple Modular Redundancy (TMR) safety SoC
-│   └── kavacha_ft_isa_soc.sv   # Compliance evaluation lockstep SoC
+│   ├── mist_esr_soc.sv       # Dual-Core Lockstep (DCLS) safety SoC
+│   ├── mist_esr_tmr_soc.sv   # Triple Modular Redundancy (TMR) safety SoC
+│   └── mist_esr_isa_soc.sv   # Compliance evaluation lockstep SoC
 ├── shared/                     # Shared processor IP & leaf cells (UNTOUCHED)
 │   ├── kavacha/rtl/            # Kavacha RV32IMC core implementation
 │   └── gandiva/rtl/            # Shared ALU, CSR, MULDIV, ImmGen, RVC, PMP
@@ -171,9 +171,9 @@ MIST-ESR/
 │   ├── results/mist_esr/       # Execution logs and performance reports
 │   └── Makefile                # Benchmark harness build rules
 ├── tb/                         # Simulation testbenches
-│   ├── tb_kavacha_ft.sv        # Lockstep clean & SEU injection testbench
-│   ├── tb_kavacha_ft_tmr.sv    # TMR majority voting & SEU masking testbench
-│   └── tb_kavacha_ft_isa.sv    # Berkeley ISA test driver with lockstep checking
+│   ├── tb_mist_esr.sv        # Lockstep clean & SEU injection testbench
+│   ├── tb_mist_esr_tmr.sv    # TMR majority voting & SEU masking testbench
+│   └── tb_mist_esr_isa.sv    # Berkeley ISA test driver with lockstep checking
 ├── tests/                      # Regression harnesses and baseline verdicts
 │   └── expected.txt            # Golden verification output reference
 ├── tools/                      # Toolchain scripts

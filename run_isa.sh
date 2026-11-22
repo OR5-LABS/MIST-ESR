@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # run_isa.sh — build and run the OFFICIAL riscv-tests (rv32ui, rv32um, rv32uc)
-# on the Kavacha-FT dual-core LOCKSTEP SoC under Verilator. A test only counts as PASS when the
+# on the MIST-ESR dual-core LOCKSTEP SoC under Verilator. A test only counts as PASS when the
 # program writes tohost==1 AND the lockstep comparator never flagged a
-# divergence (see tb/tb_kavacha_ft_isa.sv).
+# divergence (see tb/tb_mist_esr_isa.sv).
 #
 #   ./run_isa.sh                 # rv32ui rv32um rv32uc
 #   ./run_isa.sh rv32um          # a single suite
@@ -44,13 +44,13 @@ skip_reason() {
 }
 
 echo "== Building the lockstep ISA simulation =="
-if [ ! -x sim/Vtb_kavacha_ft_isa ] || [ "$G/gandiva_pkg.sv" -nt sim/Vtb_kavacha_ft_isa ] || [ "$K/kavacha_core.sv" -nt sim/Vtb_kavacha_ft_isa ] || [ rtl/kavacha_ft_isa_soc.sv -nt sim/Vtb_kavacha_ft_isa ] || [ tb/tb_kavacha_ft_isa.sv -nt sim/Vtb_kavacha_ft_isa ]; then
+if [ ! -x sim/Vtb_mist_esr_isa ] || [ "$G/gandiva_pkg.sv" -nt sim/Vtb_mist_esr_isa ] || [ "$K/kavacha_core.sv" -nt sim/Vtb_mist_esr_isa ] || [ rtl/mist_esr_isa_soc.sv -nt sim/Vtb_mist_esr_isa ] || [ tb/tb_mist_esr_isa.sv -nt sim/Vtb_mist_esr_isa ]; then
   if ! "$VERILATOR" --binary --timing -Wno-fatal -I"$G" -I"$K" -Irtl \
         "$G/gandiva_pkg.sv" "$G/gandiva_alu.sv" "$G/gandiva_regfile.sv" \
         "$G/gandiva_muldiv.sv" "$G/gandiva_csr.sv" "$G/gandiva_rvc.sv" \
         "$G/gandiva_immgen.sv" "$G/gandiva_branch.sv" "$G/gandiva_decode.sv" \
         "$G/gandiva_pmp.sv" "$K/kavacha_core.sv" \
-        rtl/kavacha_ft_isa_soc.sv tb/tb_kavacha_ft_isa.sv -o ../sim/Vtb_kavacha_ft_isa 2>"$BUILD/verilator.log"; then
+        rtl/mist_esr_isa_soc.sv tb/tb_mist_esr_isa.sv -o ../sim/Vtb_mist_esr_isa 2>"$BUILD/verilator.log"; then
     echo "ERROR: simulation build failed"; cat "$BUILD/verilator.log"; exit 1
   fi
 fi
@@ -74,7 +74,7 @@ for d in $DIRS; do
     fi
     $OBJCOPY -O binary "$BUILD/$t.elf" "$BUILD/$t.bin"
     "$PYTHON" tools/bin2hex.py "$BUILD/$t.bin" "$BUILD/$t.hex" >/dev/null
-    res=$(./sim/Vtb_kavacha_ft_isa +HEX="$(pwd)/$BUILD/$t.hex" 2>/dev/null | grep -a "RESULT:")
+    res=$(./sim/Vtb_mist_esr_isa +HEX="$(pwd)/$BUILD/$t.hex" 2>/dev/null | grep -a "RESULT:")
     if [ "$res" = "RESULT: PASS" ]; then
       printf "  %-18s PASS\n" "$d/$t"; pass=$((pass+1))
     else
@@ -85,7 +85,7 @@ for d in $DIRS; do
 done
 
 echo "============================================================"
-echo "riscv-tests on Kavacha-FT lockstep: $pass passed, $fail failed, $skip skipped, of $((pass+fail+skip))"
+echo "riscv-tests on MIST-ESR lockstep: $pass passed, $fail failed, $skip skipped, of $((pass+fail+skip))"
 [ -n "$skipped" ] && echo "SKIPPED:$skipped"
 if [ -n "$failed" ]; then echo "FAILED:$failed"; exit 1; fi
 if [ "$pass" -eq 0 ]; then echo "ERROR: no tests ran"; exit 1; fi

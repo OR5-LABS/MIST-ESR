@@ -1,6 +1,6 @@
 // ============================================================================
-// tb_kavacha_ft_isa.sv — testbench for the official riscv-tests on the
-// Kavacha-FT lockstep SoC. Loads one test image into the unified RAM and
+// tb_mist_esr_isa.sv — testbench for the official riscv-tests on the
+// MIST-ESR lockstep SoC. Loads one test image into the unified RAM and
 // reports exactly one verdict line:
 //
 //   RESULT: PASS                     tohost==1 and the comparator stayed quiet
@@ -12,13 +12,13 @@
 // run_isa.sh treats anything other than "RESULT: PASS" as a failure.
 // ============================================================================
 `timescale 1ns/1ps
-module tb_kavacha_ft_isa;
+module tb_mist_esr_isa;
   logic clk = 1'b0; always #5 clk = ~clk;
   logic rst;
   logic [31:0] tohost; logic tohost_we, lockstep_err, fault;
   logic rv; logic [31:0] rpc;
 
-  kavacha_ft_isa_soc dut (
+  mist_esr_isa_soc dut (
     .clk(clk), .rst(rst), .tohost(tohost), .tohost_we(tohost_we),
     .lockstep_err(lockstep_err), .fault(fault),
     .retire_valid(rv), .retire_pc(rpc)

@@ -1,8 +1,8 @@
 // ============================================================================
-// kavacha_ft_isa_soc.sv — LOCKSTEP SoC used by run_isa.sh to run the official
-// riscv-tests on Kavacha-FT.
+// mist_esr_isa_soc.sv — LOCKSTEP SoC used by run_isa.sh to run the official
+// riscv-tests on MIST-ESR.
 //
-// Same dual-core lockstep arrangement as kavacha_ft_soc.sv (two identical
+// Same dual-core lockstep arrangement as mist_esr_soc.sv (two identical
 // Kavacha cores, cycle-by-cycle comparator, sticky `fault`); the only
 // difference is the memory map: one unified read/write RAM at 0x8000_0000
 // holding code and data together, which is what the riscv-tests environment
@@ -11,7 +11,7 @@
 // ============================================================================
 `include "gandiva_pkg.sv"
 
-module kavacha_ft_isa_soc
+module mist_esr_isa_soc
   import gandiva_pkg::*;
 #(
   parameter int unsigned RAM_WORDS = 16384,                 // 64 KB
@@ -66,7 +66,7 @@ module kavacha_ft_isa_soc
     .dbg_ar_regno(12'd0), .dbg_ar_wdata(32'd0), .dbg_ar_rdata(), .dbg_ar_done()
   );
 
-  // ---- lockstep comparator (identical to kavacha_ft_soc.sv) ----------------
+  // ---- lockstep comparator (identical to mist_esr_soc.sv) ----------------
   assign lockstep_err = !rst && (
       (i_addr0 != i_addr1) || (d_addr0 != d_addr1) || (d_re0 != d_re1) ||
       (d_we0 != d_we1) || (d_be0 != d_be1) || (d_wdata0 != d_wdata1) ||
