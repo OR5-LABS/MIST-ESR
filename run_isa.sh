@@ -29,7 +29,7 @@ OBJCOPY="${PREFIX}objcopy"
 PYTHON="${PYTHON:-$(command -v python3 || command -v python)}"
 VERILATOR="${VERILATOR:-verilator}"
 
-G=shared/gandiva/rtl; K=shared/mist_es/rtl
+G=shared/three_sipp_esr/rtl; K=shared/mist_es/rtl
 CMP=third_party/compliance
 DIRS="${*:-rv32ui rv32um rv32uc}"
 BUILD=build/isa

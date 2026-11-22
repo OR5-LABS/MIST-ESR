@@ -7,7 +7,7 @@
 # Usage: ./build.sh [sim|clean]
 set -euo pipefail
 cd "$(dirname "$0")"
-G=shared/gandiva/rtl; K=shared/mist_es/rtl
+G=shared/three_sipp_esr/rtl; K=shared/mist_es/rtl
 VERILATOR="${VERILATOR:-verilator}"
 PYTHON="${PYTHON:-$(command -v python3 || command -v python)}"
 
