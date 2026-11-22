@@ -39,7 +39,7 @@ module bench_top
   logic [4:0]      rrd0, rrd1;
   logic            lockstep_err, fault;
 
-  kavacha_core #(
+  mist_es_core #(
     .RESET_PC(32'h0000_0000),
     .SECURE(1'b0)
   ) u_core0 (
@@ -55,7 +55,7 @@ module bench_top
     .dbg_ar_regno(16'd0), .dbg_ar_wdata(32'd0), .dbg_ar_rdata(), .dbg_ar_done()
   );
 
-  kavacha_core #(
+  mist_es_core #(
     .RESET_PC(32'h0000_0000),
     .SECURE(1'b0)
   ) u_core1 (
