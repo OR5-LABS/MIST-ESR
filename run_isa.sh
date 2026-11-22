@@ -29,7 +29,7 @@ OBJCOPY="${PREFIX}objcopy"
 PYTHON="${PYTHON:-$(command -v python3 || command -v python)}"
 VERILATOR="${VERILATOR:-verilator}"
 
-G=shared/gandiva/rtl; K=shared/kavacha/rtl
+G=shared/gandiva/rtl; K=shared/mist_es/rtl
 CMP=third_party/compliance
 DIRS="${*:-rv32ui rv32um rv32uc}"
 BUILD=build/isa
@@ -44,12 +44,12 @@ skip_reason() {
 }
 
 echo "== Building the lockstep ISA simulation =="
-if [ ! -x sim/Vtb_mist_esr_isa ] || [ "$G/gandiva_pkg.sv" -nt sim/Vtb_mist_esr_isa ] || [ "$K/kavacha_core.sv" -nt sim/Vtb_mist_esr_isa ] || [ rtl/mist_esr_isa_soc.sv -nt sim/Vtb_mist_esr_isa ] || [ tb/tb_mist_esr_isa.sv -nt sim/Vtb_mist_esr_isa ]; then
+if [ ! -x sim/Vtb_mist_esr_isa ] || [ "$G/gandiva_pkg.sv" -nt sim/Vtb_mist_esr_isa ] || [ "$K/mist_es_core.sv" -nt sim/Vtb_mist_esr_isa ] || [ rtl/mist_esr_isa_soc.sv -nt sim/Vtb_mist_esr_isa ] || [ tb/tb_mist_esr_isa.sv -nt sim/Vtb_mist_esr_isa ]; then
   if ! "$VERILATOR" --binary --timing -Wno-fatal -I"$G" -I"$K" -Irtl \
         "$G/gandiva_pkg.sv" "$G/gandiva_alu.sv" "$G/gandiva_regfile.sv" \
         "$G/gandiva_muldiv.sv" "$G/gandiva_csr.sv" "$G/gandiva_rvc.sv" \
         "$G/gandiva_immgen.sv" "$G/gandiva_branch.sv" "$G/gandiva_decode.sv" \
-        "$G/gandiva_pmp.sv" "$K/kavacha_core.sv" \
+        "$G/gandiva_pmp.sv" "$K/mist_es_core.sv" \
         rtl/mist_esr_isa_soc.sv tb/tb_mist_esr_isa.sv -o ../sim/Vtb_mist_esr_isa 2>"$BUILD/verilator.log"; then
     echo "ERROR: simulation build failed"; cat "$BUILD/verilator.log"; exit 1
   fi

@@ -161,7 +161,7 @@ MIST-ESR/
 │   ├── mist_esr_tmr_soc.sv   # Triple Modular Redundancy (TMR) safety SoC
 │   └── mist_esr_isa_soc.sv   # Compliance evaluation lockstep SoC
 ├── shared/                     # Shared processor IP & leaf cells (UNTOUCHED)
-│   ├── kavacha/rtl/            # Kavacha RV32IMC core implementation
+│   ├── mist_es/rtl/            # MIST-ES RV32IMC core implementation
 │   └── gandiva/rtl/            # Shared ALU, CSR, MULDIV, ImmGen, RVC, PMP
 ├── bench/                      # Verilator Bare-Metal Benchmarking Framework
 │   ├── verilator/              # Cycle-accurate bench_top wrapper & C++ harness

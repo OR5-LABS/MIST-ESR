@@ -1,6 +1,6 @@
 // ============================================================================
 // mist_esr_soc.sv — Fault-tolerant LOCKSTEP SoC (SHAKTI F-class / Cortex-R
-// archetype). Two identical Kavacha cores execute the same instruction stream
+// archetype). Two identical MIST-ES cores execute the same instruction stream
 // on identical inputs; a cycle-by-cycle comparator raises `lockstep_err` on any
 // divergence of memory or retire behaviour and latches a sticky `fault`.
 //
@@ -45,7 +45,7 @@ module mist_esr_soc
   logic [XLEN-1:0] rpc0, rpc1, rin0, rin1, rval0, rval1;
   logic [4:0]      rrd0, rrd1;
 
-  kavacha_core u_core0 (
+  mist_es_core u_core0 (
     .clk(clk), .rst(rst), .imem_addr(i_addr0), .imem_rdata(imem_rdata),
     .dmem_addr(d_addr0), .dmem_re(d_re0), .dmem_we(d_we0), .dmem_be(d_be0),
     .dmem_wdata(d_wdata0), .dmem_rdata(dmem_rdata),
@@ -53,7 +53,7 @@ module mist_esr_soc
     .retire_valid(rv0), .retire_pc(rpc0), .retire_instr(rin0),
     .retire_rd_we(rwe0), .retire_rd(rrd0), .retire_rd_val(rval0)
   );
-  kavacha_core u_core1 (
+  mist_es_core u_core1 (
     .clk(clk), .rst(rst), .imem_addr(i_addr1), .imem_rdata(imem_rdata),
     .dmem_addr(d_addr1), .dmem_re(d_re1), .dmem_we(d_we1), .dmem_be(d_be1),
     .dmem_wdata(d_wdata1), .dmem_rdata(dmem_rdata),

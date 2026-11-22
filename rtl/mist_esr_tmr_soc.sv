@@ -2,7 +2,7 @@
 // mist_esr_tmr_soc.sv — TRIPLE-MODULAR-REDUNDANT (TMR) fault-TOLERANT SoC.
 //
 // Where the dual-core lockstep SoC only *detects* divergence, TMR *corrects* it:
-// three identical Kavacha cores run the same stream, and a bitwise majority
+// three identical MIST-ES cores run the same stream, and a bitwise majority
 // voter (a&b)|(a&c)|(b&c) on every core output produces the system output. A
 // single faulty core is outvoted on every bit, so memory and retire stay
 // correct and the program keeps running through the fault — the basis of
@@ -54,21 +54,21 @@ module mist_esr_tmr_soc
   logic [XLEN-1:0] imem_rdata, dmem_rdata;   // voted memory data (shared)
 
   // three explicit instances (explicit names keep fault-injection paths simple)
-  kavacha_core u_core0 (
+  mist_es_core u_core0 (
     .clk(clk), .rst(rst), .imem_addr(i_addr[0]), .imem_rdata(imem_rdata),
     .dmem_addr(d_addr[0]), .dmem_re(d_re[0]), .dmem_we(d_we[0]), .dmem_be(d_be[0]),
     .dmem_wdata(d_wdata[0]), .dmem_rdata(dmem_rdata),
     .irq_timer(1'b0), .irq_soft(1'b0), .irq_ext(1'b0), .mem_stall(1'b0),
     .retire_valid(rv[0]), .retire_pc(rpc[0]), .retire_instr(rin[0]),
     .retire_rd_we(rwe[0]), .retire_rd(rrd[0]), .retire_rd_val(rval[0]));
-  kavacha_core u_core1 (
+  mist_es_core u_core1 (
     .clk(clk), .rst(rst), .imem_addr(i_addr[1]), .imem_rdata(imem_rdata),
     .dmem_addr(d_addr[1]), .dmem_re(d_re[1]), .dmem_we(d_we[1]), .dmem_be(d_be[1]),
     .dmem_wdata(d_wdata[1]), .dmem_rdata(dmem_rdata),
     .irq_timer(1'b0), .irq_soft(1'b0), .irq_ext(1'b0), .mem_stall(1'b0),
     .retire_valid(rv[1]), .retire_pc(rpc[1]), .retire_instr(rin[1]),
     .retire_rd_we(rwe[1]), .retire_rd(rrd[1]), .retire_rd_val(rval[1]));
-  kavacha_core u_core2 (
+  mist_es_core u_core2 (
     .clk(clk), .rst(rst), .imem_addr(i_addr[2]), .imem_rdata(imem_rdata),
     .dmem_addr(d_addr[2]), .dmem_re(d_re[2]), .dmem_we(d_we[2]), .dmem_be(d_be[2]),
     .dmem_wdata(d_wdata[2]), .dmem_rdata(dmem_rdata),

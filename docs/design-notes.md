@@ -2,19 +2,19 @@
 
 # MIST-ESR
 
-**Fault-tolerant lockstep SoC built from Kavacha cores**. Part of the OR5 Labs AstraV core family.
+**Fault-tolerant lockstep SoC built from MIST-ES cores**. Part of the OR5 Labs AstraV core family.
 
-[![CI](https://github.com/OR5-LABS/kavacha-ft/actions/workflows/ci.yml/badge.svg)](https://github.com/OR5-LABS/kavacha-ft/actions/workflows/ci.yml)
+[![CI](https://github.com/OR5-LABS/mist-esr/actions/workflows/ci.yml/badge.svg)](https://github.com/OR5-LABS/mist-esr/actions/workflows/ci.yml)
 
 > **Status: research prototype.** It builds and passes its own self-checking simulations (see [Test status](#test-status)). It has not been through architectural compliance testing, formal verification or silicon, and is not yet production-ready.
 
 ## Purpose
 
-The family's safety core: redundant Kavacha cores detect (dual lockstep) or mask (triple modular redundancy) a fault in one core.
+The family's safety core: redundant MIST-ES cores detect (dual lockstep) or mask (triple modular redundancy) a fault in one core.
 
 | | |
 |---|---|
-| ISA | RV32IMC (Kavacha) |
+| ISA | RV32IMC (MIST-ES) |
 | Specialty | Lockstep and TMR for safety-critical use. |
 | License | MIT |
 
@@ -45,13 +45,13 @@ Recorded in an Ubuntu 24.04 container (Icarus Verilog 12, GCC 13.2 for RISC-V) o
 
 ## Known limitations
 
-- Uses an AstraV-era Kavacha snapshot, not the current [OR5-LABS/kavacha](https://github.com/OR5-LABS/kavacha).
+- Uses an AstraV-era MIST-ES snapshot, not the current [OR5-LABS/mist_es](https://github.com/OR5-LABS/mist_es).
 - No safety certification (ISO 26262, DO-254) has been attempted.
 - No riscv-arch-test (RISCOF) results, riscv-formal proofs, coverage data, FPGA timing closure or ASIC results are published yet.
 
 ## Vendored dependencies
 
-- Kavacha RTL (AstraV-era snapshot) is vendored in `shared/kavacha/rtl/`.
+- MIST-ES RTL (AstraV-era snapshot) is vendored in `shared/mist_es/rtl/`.
 - Stateless datapath leaf cells from the AstraV-era Gandiva (ALU, multiply/divide, register file, immediate generator and related packages) are vendored in `shared/gandiva/rtl/`. They are an older snapshot and are **not** kept in sync with [OR5-LABS/gandiva](https://github.com/OR5-LABS/gandiva).
 
 ## The AstraV family
