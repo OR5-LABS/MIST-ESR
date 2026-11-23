@@ -15,7 +15,7 @@
 
 A high-reliability, safety-critical **RV32IMC** fault-tolerant processor subsystem in synthesizable SystemVerilog. Built around redundant area-optimized multi-cycle cores, MIST-ESR provides Dual-Core Lockstep (DCLS) for immediate single-event upset (SEU) error detection and Triple Modular Redundancy (TMR) with majority voting for transparent real-time fault masking in automotive (ISO 26262 ASIL-D), aerospace (DO-254 DAL-A), and radiation-hardened environments.
 
-![diagram](diagram.svg)
+<!-- Architectural diagram on hold per project roadmap -->
 
 ---
 
@@ -23,16 +23,18 @@ A high-reliability, safety-critical **RV32IMC** fault-tolerant processor subsyst
 
 | | |
 | :--- | :--- |
-| **ISA** | `RV32IMC_Zicsr` (Privileged Machine Mode) |
+| **ISA** | `RV32IMC_Zicsr` |
 | **Microarchitecture** | Area-optimized deterministic multi-cycle FSM (`FETCH` → `EXEC` → `LOAD/MD` → `FETCH`) |
 | **Safety Redundancy** | Dual-Core Lockstep (DCLS) error detection & Triple Modular Redundancy (TMR) fault masking |
 | **DCLS Comparator** | Real-time cycle-by-cycle comparison of PC, fetch, memory requests, wdata, be, and retire bus |
 | **Fault Reaction** | Single-cycle `lockstep_err` pulse + sticky latched `fault` status bit |
 | **TMR Voting** | 2-of-3 bitwise majority voter on memory and control busses (zero software interruption) |
-| **Memory Interface** | Zero-latency tightly-coupled Harvard memories (64 KB IMEM, 64 KB DRAM, CLINT, tohost) |
+| **Privilege Modes** | Machine (M) privilege mode |
+| **Bus Interfaces** | Zero-latency tightly-coupled Harvard memories (64 KB IMEM, 64 KB DRAM, CLINT, tohost) |
+| **Debug** | RISC-V External Debug via JTAG (debug spec 0.13.2, DTM + DM) |
 | **Arch Compliance** | Official Berkeley `riscv-tests` suite (51/51 PASS) with lockstep comparator active |
 | **Simulation Engine** | Cycle-accurate Verilator 5.x harness |
-| **Target FPGA** | Xilinx Artix-7 100T (Digilent Arty A7) |
+| **Target FPGA** | AMD Xilinx Artix-7 100T (Digilent Arty A7) |
 
 ---
 
@@ -43,14 +45,14 @@ A high-reliability, safety-critical **RV32IMC** fault-tolerant processor subsyst
 - **Triple Modular Redundancy (TMR) Fault Masking:** In TMR configuration, three redundant cores operate in parallel. A bitwise 2-of-3 majority voter transparently filters out single-core corruptions without interrupting system operation.
 - **Deterministic, Zero-Hazard Microarchitecture:** Simple multi-cycle FSM execution eliminates complex pipeline hazard states, forwarding paths, and speculative side-channels, drastically reducing verification state space.
 - **Full Standard Compressed Coverage:** Native support for the standard 16-bit RISC-V compressed extension (`C`), doubling instruction fetch density.
-- **Verilator-First Simulation Infrastructure:** Fully modernized build scripts and cycle-accurate Verilator harnesses for smoke testing, SEU fault injection, Berkeley ISA compliance, and standard benchmarks.
+- **Verilator-First Simulation Infrastructure:** Modernized build scripts and cycle-accurate Verilator harnesses for smoke testing, SEU fault injection, Berkeley ISA compliance, and standard benchmarks.
 - **Clean Synthesizable RTL:** Pure SystemVerilog design with no proprietary IP cores or vendor-locked primitives.
 
 ---
 
 ## Resource Utilization
 
-Synthesized and implemented targeting the **Xilinx Artix-7 100T** (`xc7a100tcsg324-1`) on the Digilent Arty A7 evaluation board.
+Synthesized and implemented targeting the **AMD Xilinx Artix-7 100T** (`xc7a100tcsg324-1`) on the Digilent Arty A7 evaluation board.
 
 | Configuration | Slice LUTs | Registers (FF) | DSP48E1 | BRAM | Target Platform |
 | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -71,23 +73,93 @@ Measured in cycle-accurate Verilator simulation compiled with `riscv64-unknown-e
 
 *Lockstep Verification Note:* Both CoreMark and Dhrystone were executed with the dual-core lockstep comparator actively evaluating all memory and retire operations. Dual cores executed 7.78 million cycles with **zero comparator divergence**.
 
+```bash
+# Run CoreMark simulation via Verilator
+make coremark
+
+# Run Dhrystone simulation via Verilator
+make dhrystone
+
+# Run full benchmark battery and generate report
+make bench
+```
+
 Full methodology, environment parameters, and run reproduction steps: **[benchmark.md](benchmark.md)**.
 
 ---
 
-## Verification & Validation Suite
+## Requirements
 
-| Test Battery | Command | Scope | Result |
-| :--- | :--- | :--- | :---: |
-| **Lockstep Clean Run** | `make sim` (`./build.sh sim`) | Dual-core lockstep clean baseline execution | **PASS** (Cycle 430, `tohost=1`) |
-| **Lockstep SEU Injection** | `make sim` (`./build.sh sim`) | Mid-run PC corruption injected into Core 1 | **PASS** (Detected cycle 61, `fault=1`) |
-| **TMR Clean Run** | `make sim` (`./build.sh sim`) | 3-core majority voting baseline execution | **PASS** (Cycle 430, `tohost=1`) |
-| **TMR SEU Injection** | `make sim` (`./build.sh sim`) | Core 2 PC corruption injected mid-run | **PASS** (Fault masked by voter, `tohost=1`) |
-| **Official ISA Compliance** | `make isa` (`./run_isa.sh`) | Berkeley `riscv-tests` (`ui`, `um`, `uc`) on DCLS SoC | **PASS** (51/51 tests passing) |
-| **Verilator Benchmarks** | `make bench` (`make -C bench all`) | Cycle-accurate CoreMark & Dhrystone verification | **PASS** (CRCs Validated) |
-| **Automated Regression Suite**| `make test` (`./run_tests.sh`) | Full battery verification against `tests/expected.txt` | **PASS** (100% PASS) |
+| Tool | Version | Purpose |
+| :--- | :--- | :--- |
+| **Verilator** | 5.018 or later | Cycle-accurate RTL simulation for benchmarks & verification |
+| **Icarus Verilog** | 12.0 or later | Core simulation (`iverilog` / `vvp`) |
+| **Python** | 3.10 or later | Test-program builders, co-simulation, report generation |
+| **RISC-V GCC** | 13.0 or later (`riscv-none-elf-*` or `riscv64-unknown-elf-*`) | Compiling firmware, test suites, and benchmarks |
+| **Vivado** | 2023.2 *(optional)* | FPGA synthesis and implementation for Arty A7 |
 
-Full test logs, per-test vectors, and architectural details: **[tests_report.md](tests_report.md)**.
+Set `RISCV_TC=/path/to/toolchain/bin` to point at a non-`PATH` toolchain.
+
+---
+
+## Build & Test
+
+A top-level **Makefile** covers standard workflows. For fine-grained simulation control, every action is also accessible via `build.sh`.
+
+### Makefile targets
+
+```bash
+make              # compile RTL + run Lockstep & TMR simulations via Verilator
+make sim          # run Lockstep and TMR clean and fault-injected runs
+make coremark     # run CoreMark 1.0 benchmark (10 iterations via Verilator)
+make dhrystone    # run Dhrystone 2.1 benchmark (1,000 runs via Verilator)
+make bench        # run complete benchmark suite (CoreMark + Dhrystone)
+make isa          # run official Berkeley riscv-tests ISA suites (RV32IMC)
+make test         # full regression check against tests/expected.txt
+make clean        # remove simulation and build artifacts
+make help         # list all targets
+```
+
+### All `build.sh` actions
+
+```bash
+./build.sh sim            # run Lockstep and TMR clean & fault-injected simulations
+./run_isa.sh              # run official Berkeley riscv-tests ISA suite on DCLS SoC
+./run_tests.sh            # automated test battery gate against tests/expected.txt
+./build.sh clean          # remove build and simulation artifacts
+```
+
+### What each test covers
+
+| Test | Target | What it covers |
+| :--- | :--- | :--- |
+| `Lockstep Clean Run` | `make sim` (`./build.sh sim`) | Dual-core lockstep clean baseline execution (`tohost=1`) |
+| `Lockstep SEU Injection` | `make sim` (`./build.sh sim`) | Mid-run PC corruption caught at cycle 61 (`fault=1`) |
+| `TMR Clean Run` | `make sim` (`./build.sh sim`) | 3-core majority voting baseline execution (`tohost=1`) |
+| `TMR SEU Injection` | `make sim` (`./build.sh sim`) | Core 2 PC corruption masked by voter (`tohost=1`) |
+| `ISA Compliance` | `make isa` (`./run_isa.sh`) | Berkeley `riscv-tests` (`ui`, `um`, `uc`) on DCLS SoC |
+| `Regression Gate` | `make test` (`./run_tests.sh`) | Full battery verification against `tests/expected.txt` |
+
+Full pass/fail results, logs, and per-test details: **[tests_report.md](tests_report.md)**.
+
+---
+
+## RISC-V Architectural Compliance
+
+MIST-ESR is verified against the official **Berkeley ISA compliance suite** (`riscv-tests`), running through high-performance Verilator simulation with the dual-core lockstep comparator active on every retired cycle.
+
+### Official Berkeley ISA Tests (`riscv-tests`)
+
+```bash
+./run_isa.sh                        # run all 51 compliance tests via Verilator
+```
+
+| Suite | Scope / Instructions | Tests Passing / Total |
+| :--- | :--- | :---: |
+| `rv32ui` | Base Integer (ADDI, LUI, branches, loads, stores, shifts) | 42 / 42 |
+| `rv32um` | Multiply & Divide (MUL, MULH, MULHSU, MULHU, DIV, DIVU, REM, REMU) | 8 / 8 |
+| `rv32uc` | 16-bit Compressed Instructions (`rvc`) | 1 / 1 |
+| **Total** | | **51 / 51 (100% Passing)** |
 
 ---
 
@@ -96,7 +168,7 @@ Full test logs, per-test vectors, and architectural details: **[tests_report.md]
 ### Dual-Core Lockstep (DCLS) Comparator Signals
 
 The comparator samples signals continuously every rising clock edge:
-```
+```verilog
 lockstep_err = !rst && (
     (i_addr0 != i_addr1) || (d_addr0 != d_addr1) || (d_re0 != d_re1) ||
     (d_we0   != d_we1)   || (d_be0   != d_be1)   || (d_wdata0 != d_wdata1) ||
@@ -111,9 +183,7 @@ For each bus signal bit `S`, the voted output `V` is computed as:
 $$V = (S_0 \land S_1) \lor (S_1 \land S_2) \lor (S_0 \land S_2)$$
 A fault in any single core is filtered instantly in hardware with zero latency penalties.
 
----
-
-## Memory Map
+### Memory Map
 
 | Address Range | Size | Access | Description |
 | :--- | :---: | :---: | :--- |
@@ -126,70 +196,41 @@ A fault in any single core is filtered instantly in hardware with zero latency p
 
 ---
 
-## Quick Start
-
-### Prerequisites
-
-- **Verilator 5.0+** (`verilator --version`)
-- **RISC-V GCC Toolchain** (`riscv64-unknown-elf-gcc` or `riscv-none-elf-gcc`)
-- **Python 3** (`python3 --version`)
-
-### Running Verification & Benchmarks
-
-```bash
-# Run the complete test battery against baseline
-make test
-
-# Run Lockstep & TMR simulations in Verilator
-make sim
-
-# Run official Berkeley ISA compliance suite (51 tests)
-make isa
-
-# Run cycle-accurate bare-metal benchmarks (CoreMark & Dhrystone)
-make bench
-```
-
----
-
-## Repository Structure
+## Repository Layout
 
 ```
 MIST-ESR/
-├── rtl/                        # Synthesizable SystemVerilog RTL (UNTOUCHED)
-│   ├── mist_esr_soc.sv       # Dual-Core Lockstep (DCLS) safety SoC
-│   ├── mist_esr_tmr_soc.sv   # Triple Modular Redundancy (TMR) safety SoC
-│   └── mist_esr_isa_soc.sv   # Compliance evaluation lockstep SoC
-├── shared/                     # Shared processor IP & leaf cells (UNTOUCHED)
-│   ├── mist_es/rtl/            # MIST-ES RV32IMC core implementation
-│   └── three_sipp_esr/rtl/            # Shared ALU, CSR, MULDIV, ImmGen, RVC, PMP
-├── bench/                      # Verilator Bare-Metal Benchmarking Framework
-│   ├── verilator/              # Cycle-accurate bench_top wrapper & C++ harness
-│   ├── common/                 # Bare-metal runtime (crt0.S, printf.c, bench.ld)
-│   ├── coremark/               # CoreMark 1.0 bare-metal port
-│   ├── dhrystone/              # Dhrystone 2.1 bare-metal port
-│   ├── results/mist_esr/       # Execution logs and performance reports
-│   └── Makefile                # Benchmark harness build rules
-├── tb/                         # Simulation testbenches
-│   ├── tb_mist_esr.sv        # Lockstep clean & SEU injection testbench
-│   ├── tb_mist_esr_tmr.sv    # TMR majority voting & SEU masking testbench
-│   └── tb_mist_esr_isa.sv    # Berkeley ISA test driver with lockstep checking
-├── tests/                      # Regression harnesses and baseline verdicts
-│   └── expected.txt            # Golden verification output reference
-├── tools/                      # Toolchain scripts
-│   └── bin2hex.py              # Binary to hex conversion utility
-├── build.sh                    # Verilator-based Lockstep & TMR test runner
-├── run_isa.sh                  # Verilator-based Berkeley ISA compliance runner
-├── run_tests.sh                # Automated regression test driver
-├── Makefile                    # Root Makefile for simulation, test, and bench
-├── diagram.svg                 # Architectural block diagram and FSM
-├── benchmark.md                # Comprehensive benchmark methodology & analysis
-├── tests_report.md             # Verification, compliance, and coverage report
-└── README.md                   # Core documentation
+├── Makefile                    top-level build & test automation entry point
+├── README.md                   core overview, specifications, and documentation
+├── benchmark.md                detailed performance benchmarks (CoreMark, Dhrystone)
+├── tests_report.md             complete verification & compliance test report
+├── build.sh                    Verilator-based Lockstep & TMR test runner
+├── run_isa.sh                  Verilator-based Berkeley ISA compliance runner
+├── run_tests.sh                automated regression test driver
+├── rtl/                        core synthesizable SystemVerilog RTL
+│   ├── mist_esr_soc.sv         Dual-Core Lockstep (DCLS) safety SoC
+│   ├── mist_esr_tmr_soc.sv     Triple Modular Redundancy (TMR) safety SoC
+│   └── mist_esr_isa_soc.sv     compliance evaluation lockstep SoC
+├── shared/                     vendored processor IP & leaf cells
+│   ├── mist_es/rtl/            MIST-ES RV32IMC core implementation
+│   └── three_sipp_esr/rtl/     ALU, CSR, MULDIV, ImmGen, RVC, PMP
+├── bench/                      cycle-accurate Verilator benchmark suite & reporting
+│   ├── Makefile                benchmark harness build rules
+│   ├── common/                 bare-metal runtime (crt0.S, printf.c, bench.ld)
+│   ├── coremark/               CoreMark 1.0 bare-metal port
+│   ├── dhrystone/              Dhrystone 2.1 bare-metal port
+│   ├── results/                execution logs and performance reports
+│   └── verilator/              cycle-accurate bench_top wrapper & C++ harness
+├── tb/                         SystemVerilog simulation testbenches
+│   ├── tb_mist_esr.sv          Lockstep clean & SEU injection testbench
+│   ├── tb_mist_esr_tmr.sv      TMR majority voting & SEU masking testbench
+│   └── tb_mist_esr_isa.sv      Berkeley ISA test driver with lockstep checking
+├── tests/                      regression baselines (expected.txt)
+└── tools/                      toolchain scripts (bin2hex.py)
 ```
 
 ---
 
 ## License
 
-This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
+Released under the [MIT License](LICENSE) — free for commercial, research, and academic use.
