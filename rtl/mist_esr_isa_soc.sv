@@ -9,10 +9,10 @@
 // expects (see third_party/compliance/env/link.ld). Reset vector = 0x8000_0000
 // and the tohost watch stays at 0x2000_0000.
 // ============================================================================
-`include "gandiva_pkg.sv"
+`include "three_sipp_esr_pkg.sv"
 
 module mist_esr_isa_soc
-  import gandiva_pkg::*;
+  import three_sipp_esr_pkg::*;
 #(
   parameter int unsigned RAM_WORDS = 16384,                 // 64 KB
   parameter logic [XLEN-1:0] BASE        = 32'h8000_0000,
