@@ -8,10 +8,10 @@
 // A single transient that flips a bit in one core is detected immediately —
 // the basis of safety-critical (ASIL-D / DAL-A) dual-core lockstep.
 // ============================================================================
-`include "gandiva_pkg.sv"
+`include "three_sipp_esr_pkg.sv"
 
 module mist_esr_soc
-  import gandiva_pkg::*;
+  import three_sipp_esr_pkg::*;
 #(
   parameter int unsigned IMEM_WORDS = 8192,
   parameter int unsigned DRAM_WORDS = 8192,

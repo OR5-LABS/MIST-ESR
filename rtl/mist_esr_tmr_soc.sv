@@ -14,10 +14,10 @@
 // (sticky `fault_unc`) asserts if no two cores agree (a second, unmaskable
 // fault).
 // ============================================================================
-`include "gandiva_pkg.sv"
+`include "three_sipp_esr_pkg.sv"
 
 module mist_esr_tmr_soc
-  import gandiva_pkg::*;
+  import three_sipp_esr_pkg::*;
 #(
   parameter int unsigned IMEM_WORDS = 8192,
   parameter int unsigned DRAM_WORDS = 8192,

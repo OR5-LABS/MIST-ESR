@@ -32,17 +32,17 @@
         .align 6;                  \
         .globl _start;             \
 _start:                            \
-        la   t0, _kavacha_trap;    \
+        la   t0, _mist_esr_trap;    \
         csrw mtvec, t0;            \
-        j    _kavacha_test;        \
+        j    _mist_esr_test;        \
         .align 2;                  \
-_kavacha_trap:                     \
+_mist_esr_trap:                     \
         li   t1, 0x20000000;       \
         li   t2, 0x1337;           \
         sw   t2, 0(t1);            \
 1:      j    1b;                   \
         .align 2;                  \
-_kavacha_test:
+_mist_esr_test:
 
 #define RVTEST_CODE_END
 
