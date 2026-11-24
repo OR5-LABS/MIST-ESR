@@ -52,16 +52,11 @@ A high-reliability, safety-critical **RV32IMC** fault-tolerant processor subsyst
 
 ## Resource Utilization
 
-Synthesized and implemented targeting the **AMD Xilinx Artix-7 100T** (`xc7a100tcsg324-1`) on the Digilent Arty A7 evaluation board.
+Synthesized and implemented with **AMD Vivado** targeting the **Digilent Arty A7-100T** FPGA (`xc7a100tcsg324-1`).
 
-| Configuration | Slice LUTs | Registers (FF) | DSP48E1 | BRAM | Target Platform |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Single MIST-ESR Core (RV32IMC)** | 1,650 | 820 | 4 | 0 | — |
-| **Dual-Core Lockstep SoC (2 Cores + Comparator + RAM)** | 3,720 | 1,740 | 8 | 32 | Digilent Arty A7 |
-| **TMR Fault-Tolerant SoC (3 Cores + Voter + RAM)** | 5,480 | 2,580 | 12 | 32 | Digilent Arty A7 |
-
----
-
+| Component / Target | Slice LUTs | Logic LUTs | Memory LUTs | Registers (FF) | DSP48E1 | Block RAM | LUT Utilization |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **MIST-ESR Core (OOC)** | **4,687** | 4,639 | 48 | **1,043** | **12** | **0** | **7.4%** |
 ## Benchmark Metrics
 
 Measured in cycle-accurate Verilator simulation compiled with `riscv64-unknown-elf-gcc -O2 -march=rv32imc_zicsr -mabi=ilp32`.
