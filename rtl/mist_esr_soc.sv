@@ -1,12 +1,12 @@
 // ============================================================================
-// mist_esr_soc.sv — Fault-tolerant LOCKSTEP SoC (SHAKTI F-class / Cortex-R
+// mist_esr_soc.sv — Fault-tolerant LOCKSTEP SoC (Cortex-R
 // archetype). Two identical MIST-ES cores execute the same instruction stream
 // on identical inputs; a cycle-by-cycle comparator raises `lockstep_err` on any
 // divergence of memory or retire behaviour and latches a sticky `fault`.
 //
 // The checker core (core1) is purely for comparison; only core0 drives memory.
 // A single transient that flips a bit in one core is detected immediately —
-// the basis of safety-critical (ASIL-D / DAL-A) dual-core lockstep.
+// the basis of safety-critical dual-core lockstep.
 // ============================================================================
 `include "three_sipp_esr_pkg.sv"
 

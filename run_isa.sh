@@ -16,7 +16,7 @@ cd "$(dirname "$0")"
 
 # toolchain auto-detection
 if [ -z "${RISCV_GCC:-}" ]; then
-  for cand in riscv64-unknown-elf-gcc riscv-none-elf-gcc riscv64-elf-gcc riscv32-unknown-elf-gcc; do
+  for cand in riscv-none-elf-gcc riscv64-unknown-elf-gcc riscv64-elf-gcc riscv32-unknown-elf-gcc; do
     if command -v "$cand" >/dev/null 2>&1; then
       RISCV_GCC="$cand"
       break

@@ -6,7 +6,7 @@
 // voter (a&b)|(a&c)|(b&c) on every core output produces the system output. A
 // single faulty core is outvoted on every bit, so memory and retire stay
 // correct and the program keeps running through the fault — the basis of
-// ASIL-D / DAL-A fault tolerance. All three cores are fed the *voted* memory
+// high-integrity fault tolerance. All three cores are fed the *voted* memory
 // data so they share one coherent view.
 //
 // Reporting: `fault_corrected` pulses when a core disagrees with the majority

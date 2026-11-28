@@ -13,7 +13,7 @@
 
 </div>
 
-A high-reliability, safety-critical **RV32IMC** fault-tolerant processor subsystem in synthesizable SystemVerilog. Built around redundant area-optimized multi-cycle cores, MIST-ESR provides Dual-Core Lockstep (DCLS) for immediate single-event upset (SEU) error detection and Triple Modular Redundancy (TMR) with majority voting for transparent real-time fault masking in automotive (ISO 26262 ASIL-D), aerospace (DO-254 DAL-A), and radiation-hardened environments.
+A high-reliability, safety-critical **RV32IMC** fault-tolerant processor subsystem in synthesizable SystemVerilog. Built around redundant area-optimized multi-cycle cores, MIST-ESR provides Dual-Core Lockstep (DCLS) for immediate single-event upset (SEU) error detection and Triple Modular Redundancy (TMR) with majority voting for transparent real-time fault masking in automotive, aerospace, and radiation-hardened environments.
 
 <!-- Architectural diagram on hold per project roadmap -->
 
