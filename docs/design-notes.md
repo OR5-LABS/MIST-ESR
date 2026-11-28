@@ -47,7 +47,7 @@ Recorded in an Ubuntu 24.04 container (Icarus Verilog 12, GCC 13.2 for RISC-V) o
 
 - Uses an OR5-era MIST-ES snapshot, not the current [OR5-LABS/mist_es](https://github.com/OR5-LABS/mist_es).
 - No safety certification (ISO 26262, DO-254) has been attempted.
-- No riscv-arch-test (RISCOF) results, riscv-formal proofs, coverage data, FPGA timing closure or ASIC results are published yet.
+- riscv-arch-test v2.7.4 results are in `tests.md` (run `./build.sh arch`). No riscv-formal proofs, coverage data or ASIC results are published yet.
 
 ## Vendored dependencies
 
