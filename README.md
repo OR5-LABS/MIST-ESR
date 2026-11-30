@@ -3,7 +3,7 @@
 # MIST-ESR
 
 <p align="center">
-  <img src="https://img.shields.io/badge/ISA-RV32IMC-green" alt="ISA"/>
+  <img src="https://img.shields.io/badge/ISA-RV32IMAC-green" alt="ISA"/>
   <img src="https://img.shields.io/badge/Extensions-Dual%20Lockstep%20%2B%20TMR-purple" alt="Extensions"/>
   <img src="https://img.shields.io/badge/Architecture-Fault--Tolerant%20%2F%20Safety-blue" alt="Architecture"/>
   <img src="https://img.shields.io/badge/License-MIT-green" alt="License"/>
@@ -13,7 +13,7 @@
 
 </div>
 
-A safety-critical **RV32IMC** fault-tolerant core written in SystemVerilog. Built around redundant area-optimized multi-cycle cores, it provides Dual-Core Lockstep (DCLS) for immediate single-event upset (SEU) detection and Triple Modular Redundancy (TMR) with majority voting for transparent real-time fault masking in automotive, aerospace, and radiation-hardened environments.
+A safety-critical **RV32IMAC** fault-tolerant core written in SystemVerilog. Built around redundant area-optimized multi-cycle cores, it provides Dual-Core Lockstep (DCLS) for immediate single-event upset (SEU) detection and Triple Modular Redundancy (TMR) with majority voting for transparent real-time fault masking in automotive, aerospace, and radiation-hardened environments.
 
 ![diagram](diagram.svg)
 
@@ -23,7 +23,7 @@ A safety-critical **RV32IMC** fault-tolerant core written in SystemVerilog. Buil
 
 | | |
 | :--- | :--- |
-| **ISA** | `RV32IMC_Zicsr` |
+| **ISA** | `RV32IMAC_Zicsr` |
 | **Microarchitecture** | Area-optimized multi-cycle FSM (`FETCH` → `EXEC` → `LOAD/MD` → `FETCH`), deterministic |
 | **Safety Redundancy** | Dual-Core Lockstep (DCLS) detection & Triple Modular Redundancy (TMR) masking |
 | **DCLS Comparator** | Cycle-by-cycle comparison of PC, fetch, memory requests, wdata, be, and retire bus |
