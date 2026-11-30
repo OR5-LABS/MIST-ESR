@@ -4,7 +4,7 @@
 # DETECT the divergence, TMR must MASK it and still finish correctly.
 # Every run is checked against its expected verdict line, and the script exits
 # non-zero if any run reports FAIL, TIMEOUT or no verdict at all.
-# Usage: ./build.sh [sim|arch|arch-sim|clean]   (arch = riscv-arch-test suites)
+# Usage: ./build.sh [sim|clean]
 set -euo pipefail
 cd "$(dirname "$0")"
 G=shared/three_sipp_esr/rtl; K=shared/mist_es/rtl
@@ -14,22 +14,7 @@ PYTHON="${PYTHON:-$(command -v python3 || command -v python)}"
 if [[ "${1:-sim}" == "clean" ]]; then rm -rf sim programs/build *.vcd; echo Cleaned; exit 0; fi
 mkdir -p sim programs/build build/run-logs
 
-# ---- RISC-V architecture tests (riscv-arch-test 2.7.4) ---------------------
-#   arch-sim  build the signature-dumping simulator (sim/tb_mist_esr_arch)
-#   arch      build it, then run arch-test/run_arch_test.py (pass runner args
-#             after the action, e.g. ./build.sh arch --suite M)
 ACTION="${1:-sim}"
-if [[ "$ACTION" == "arch-sim" || "$ACTION" == "arch" ]]; then
-  echo "Building the architecture-test simulator..."
-  verilator --binary --timing -j 2 -Wno-fatal -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC \
-    --timescale 1ns/1ps --Mdir sim/arch_obj -o ../tb_mist_esr_arch -I"$G" -I"$K" -Irtl \
-    "$G/three_sipp_esr_pkg.sv" "$G/three_sipp_esr_alu.sv" "$G/three_sipp_esr_regfile.sv" "$G/three_sipp_esr_muldiv.sv" "$G/three_sipp_esr_csr.sv" "$G/three_sipp_esr_rvc.sv" "$G/three_sipp_esr_immgen.sv" "$G/three_sipp_esr_branch.sv" "$G/three_sipp_esr_decode.sv" "$G/three_sipp_esr_pmp.sv" "$K/mist_es_core.sv" rtl/mist_esr_soc.sv tb/tb_mist_esr_arch.sv
-  if [[ "$ACTION" == "arch" ]]; then
-    shift
-    exec "$PYTHON" arch-test/run_arch_test.py "$@"
-  fi
-  exit 0
-fi
 rc=0
 
 # run <log> <expected-verdict-line> -- <command...>
