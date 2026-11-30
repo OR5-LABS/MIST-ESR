@@ -1,8 +1,8 @@
 # Verification & Test Report — MIST-ESR
 
 **Core Identity:** MIST-ESR — Dual Lockstep & Triple Modular Redundancy (TMR) Safety-Oriented Core  
-**Target Architecture:** `RV32IMC + Lockstep Redundancy + SEU Mitigation`  
-**Pipeline Microarchitecture:** Dual Lockstep In-Order Core with Cycle-by-Cycle Comparator, SEU Fault Injection & TMR Recovery  
+**Target Architecture:** `RV32IMAC + Zicsr + Lockstep Redundancy + SEU Mitigation` (M-mode only)  
+**Pipeline Microarchitecture:** Dual Lockstep of Multi-Cycle Non-Pipelined FSM Cores (FETCH/EXEC/LOAD/MD, single-issue) with Cycle-by-Cycle Comparator, SEU Fault Injection & TMR Recovery  
 **Target FPGA Platform:** Digilent Arty A7-100T (`xc7a100tcsg324-1`)  
 **Verification References:** `riscv-tests`, `riscv-arch-test` v2.7.4  
 **Verification Harness:** Automated deterministic regression via `./run_tests.sh` (tracked in `tests/expected.txt`)  
@@ -14,8 +14,8 @@
 
 | Verification Domain | Testing Requirement | Methodology / Tool | Pass / Fail Criteria | Verification Status |
 | :--- | :--- | :--- | :--- | :---: |
-| **Microarchitecture** | Exact instruction decode and execution without illegal traps on valid instructions; trap `mcause=2` on unsupported opcodes. | Verilator / Icarus Verilog RTL simulation | Zero pipeline bubbles on bypassable paths; deterministic retirement across all states; zero structural deadlocks. | **PASS** |
-| **Instruction Latency** | Cycle latency must equal specified pipeline budget (+/- 0.00 cyc variance under 0-wait memory). | Cycle-accurate RTL trace inspection | Integer ALU=1 cyc, RAW chain bypassed=1 cyc, Branches=1 cyc (not taken), Loads=1 cyc. | **PASS** |
+| **Microarchitecture** | Exact instruction decode and execution without illegal traps on valid instructions; trap `mcause=2` on unsupported opcodes. | Verilator / Icarus Verilog RTL simulation | Deterministic retirement across all states; zero structural deadlocks. | **PASS** |
+| **Instruction Latency** | Cycle latency must equal specified budget (+/- 0.00 cyc variance under 0-wait memory). | Cycle-accurate RTL trace inspection | Integer ALU=1 cyc, RAW chain bypassed=1 cyc, Branches=1 cyc (not taken), Loads=1 cyc. | **PASS** |
 | **Architectural Compliance** | Compliance with the ratified RISC-V specifications. | Official upstream `riscv-tests` and `riscv-arch-test` v2.7.4 suites | Every executed test passes against the upstream reference signature (arch-test) or writes `1` to `tohost` (riscv-tests); skips and failures are listed in §3. | **PASS** |
 | **RVFI Trace Check** | Step-by-step verification of architectural register and PC updates upon retirement. | RISC-V Formal Interface (RVFI) trace monitor (simulation) | `tb/tb_mist_esr_rvfi.sv` (`run_rvfi.sh`) checks order, PC continuity, instruction word and x0 invariants on both lockstep cores, and that their RVFI streams are identical (142 retires). No formal proof (riscv-formal / SymbiYosys) yet. | **PASS** |
 | **In-System Run-Control** | Halt, single-step, resume, and inspect registers/memory via standard debugger without bus freeze. | RISC-V Debug Module (0.13) DTM/DM testbench | Testbench `tb/tb_mist_esr_debug.sv` (`run_debug.sh`) drives the JTAG TAP and checks halt, resume, single-step, GPR/CSR and memory access in simulation. The SoC ties the debug port off, so it runs on the core's own debug-module wrapper. No OpenOCD/GDB session yet. | **PASS** |
@@ -60,7 +60,7 @@ Official `riscv-arch-test` v2.7.4 (reference signatures from the upstream suite)
 
 **Not run:** Zifencei (FENCE.I raises an illegal-instruction trap by design).
 
-**Not covered by this suite version:** A (atomics), B/Zb\*/Zcb and the custom extensions have no tests in riscv-arch-test v2.7.4 and are not covered by this suite version.
+**Not covered by this suite version:** A (atomics; the RTL implements LR/SC/AMO), B/Zb\*/Zcb and the custom extensions have no tests in riscv-arch-test v2.7.4 and are not covered by this suite version.
 
 - Lockstep `fault` stayed 0 on every passing test.
 - The vendored `mist_es_core.sv` is older than the one in MIST-ES; each core was tested as vendored.
@@ -102,22 +102,22 @@ All performance numbers reported below represent **measured execution values** e
 
 | Instruction / Hazard Category | Architectural Latency Budget | Observed Execution Latency | Bypass / Resolution Mechanism | Status |
 | :--- | :--- | :--- | :--- | :---: |
-| **Integer ALU & Shifts** | `1.00 cyc` (0.50 cyc dual-issue if superscalar) | `1.00 cyc` | Single-cycle execution datapath | **PASS** |
-| **RAW Dependent ALU Chain** | `1.00 cyc (Bypassed)` | `1.00 cyc` | Full WB->EX / MEM->EX operand forwarding | **PASS** |
-| **Upper Immediate (LUI, AUIPC)** | `1.00 cyc` | `1.00 cyc` | Single-cycle decode/execute datapath | **PASS** |
-| **Conditional Branch (Fall-Through)** | `1.00 cyc` | `1.00 cyc` | Zero-bubble fall-through execution | **PASS** |
-| **Conditional Branch (Taken)** | `1.00 - 2.00 cyc` | `1.00 - 2.00 cyc` | Pipeline squash and branch target redirection | **PASS** |
-| **Unconditional Jump (JAL, JALR)** | `1.00 - 2.00 cyc` | `1.00 - 2.00 cyc` | Direct target address calculation | **PASS** |
-| **Load Throughput (0-wait SRAM)** | `1.00 cyc` | `1.00 cyc` | Synchronous single-cycle memory interface | **PASS** |
-| **Load-Use Data Hazard** | `1.00 - 2.00 cyc` | `1.00 - 2.00 cyc` | Hardware interlock stall / forwarding bypass | **PASS** |
-| **Store Throughput** | `1.00 cyc` | `1.00 cyc` | Buffered non-blocking write interface | **PASS** |
-| **CSR Read / Write Access** | `1.00 - 2.00 cyc` | `1.00 - 2.00 cyc` | Direct CSR register file bypass | **PASS** |
-| **Hardware Multiplier** | `1.00 - 3.00 cyc (DSP backed)` | `1.00 - 3.00 cyc` | Dedicated hardware DSP multiplier | **PASS** |
-| **Hardware Divider / Remainder** | `32 - 64 cyc` | `32 - 64 cyc` | Radix-2 iterative division unit | **PASS** |
+| **Integer ALU & Shifts** | `1.00 cyc` | `1.00 cyc` | Single ALU operation in the EXEC state of the multi-cycle FSM (no pipeline) | **PASS** |
+| **RAW Dependent ALU Chain** | `1.00 cyc (Bypassed)` | `1.00 cyc` | No forwarding: non-pipelined FSM, each instruction completes (register file write) before the next fetch | **PASS** |
+| **Upper Immediate (LUI, AUIPC)** | `1.00 cyc` | `1.00 cyc` | Decoded and executed in the EXEC state | **PASS** |
+| **Conditional Branch (Fall-Through)** | `1.00 cyc` | `1.00 cyc` | Next sequential fetch; no branch prediction | **PASS** |
+| **Conditional Branch (Taken)** | `1.00 - 2.00 cyc` | `1.00 - 2.00 cyc` | PC redirected to branch target at EXEC (no pipeline to squash, no prediction) | **PASS** |
+| **Unconditional Jump (JAL, JALR)** | `1.00 - 2.00 cyc` | `1.00 - 2.00 cyc` | PC redirected to computed target at EXEC; JAL/JALR link written to rd | **PASS** |
+| **Load Throughput (0-wait SRAM)** | `1.00 cyc` | `1.00 cyc` | Separate LOAD state after EXEC; synchronous memory with `mem_stall` wait input | **PASS** |
+| **Load-Use Data Hazard** | `1.00 - 2.00 cyc` | `1.00 - 2.00 cyc` | No hazard: the FSM serializes instructions, so a load result is written back before the next instruction is fetched | **PASS** |
+| **Store Throughput** | `1.00 cyc` | `1.00 cyc` | Store issued from EXEC (no store buffer) | **PASS** |
+| **CSR Read / Write Access** | `1.00 - 2.00 cyc` | `1.00 - 2.00 cyc` | CSR file access in EXEC (no bypass) | **PASS** |
+| **Hardware Multiplier** | `1.00 - 3.00 cyc (DSP backed)` | `1.00 - 3.00 cyc` | Single-cycle latched 64-bit product (`*` operator, inferred DSP48) in the MD state | **PASS** |
+| **Hardware Divider / Remainder** | `32 - 64 cyc` | `32 - 64 cyc` | Iterative shift-subtract divider (32 steps plus sign-fixup cycle) | **PASS** |
 
 ### Microarchitectural Disclosures & Pipeline Hazards
 
-- **Pipeline Forwarding & Hazards:** Lockstep divergence comparator halts execution instantly on single-bit mismatch; TMR masks transient faults.
+- **Pipeline Forwarding & Hazards:** None. The core is a multi-cycle, non-pipelined, single-issue FSM (`FETCH -> EXEC -> LOAD/MD -> FETCH`, with FETCH2/LOAD2/STORE2 for misaligned or compressed-straddling accesses and AMO_LD/AMO_ST for atomics), with no forwarding, hazard logic or branch prediction. Lockstep divergence comparator halts execution instantly on single-bit mismatch; TMR masks transient faults.
 
 ---
 
