@@ -13,7 +13,7 @@
 
 </div>
 
-A safety-critical **RV32IMAC** fault-tolerant core written in SystemVerilog. Built around redundant area-optimized multi-cycle cores, it provides Dual-Core Lockstep (DCLS) for immediate single-event upset (SEU) detection and Triple Modular Redundancy (TMR) with majority voting for transparent real-time fault masking in automotive, aerospace, and radiation-hardened environments.
+A fault-tolerant **RV32IMAC** core: two copies in lockstep detect single-event upsets, three copies with majority voting mask them.
 
 ![diagram](diagram.svg)
 
@@ -38,18 +38,15 @@ A safety-critical **RV32IMAC** fault-tolerant core written in SystemVerilog. Bui
 
 ## Features
 
-- **Dual-Core Lockstep Detection:** Core 0 (primary) and Core 1 (checker) run the same instruction stream on identical inputs while a comparator inspects all bus operations every cycle
-- **Immediate Divergence Trapping:** Any mismatch on fetch address, memory address, byte enables, store data, or retirement asserts `lockstep_err` and latches a sticky `fault` alarm
-- **TMR Fault Masking:** Three redundant cores run in parallel and a bitwise 2-of-3 majority voter filters single-core corruption without interrupting the system
-- **Deterministic, Zero-Hazard Execution:** Simple multi-cycle FSM with no pipeline hazards, forwarding paths, or speculative side-channels, which keeps the verification state space small
-- **Full Compressed Coverage:** Native 16-bit RISC-V `C` extension support
-- **Clean Synthesizable RTL:** Pure SystemVerilog with no proprietary IP, verified across Icarus Verilog, Verilator, and Vivado
+- **Same instruction stream:** all copies of the core receive identical inputs, and the comparator checks every cycle
+- **Small state space:** no forwarding paths and no speculation
+- **Plain SystemVerilog** without proprietary IP
 
 ---
 
 ## Resource Utilization
 
-Synthesized and implemented using **AMD Vivado** targeting the **Arty A7-100T** (`xc7a100tcsg324-1`) evaluation board.
+Synthesized and implemented using **AMD Vivado** for the `xc7a100tcsg324-1`.
 
 | Configuration | LUTs | BRAM | DSP |
 | :--- | :---: | :---: | :---: |
@@ -61,7 +58,7 @@ Synthesized and implemented using **AMD Vivado** targeting the **Arty A7-100T** 
 
 Measured on FPGA **Arty A7-100T** with the lockstep comparator active and zero divergence.
 
-| Benchmark | FPGA (Arty A7-100T @ 25 MHz) |
+| Benchmark | At 25 MHz |
 | :--- | :--- |
 | **CoreMark 1.0** (10 iter) | **1.31 CoreMark/MHz** |
 | **Dhrystone 2.1** (1,000 runs) | **0.451 DMIPS/MHz** |
@@ -78,7 +75,7 @@ Detailed results: **[tests.md](tests.md)**
 | **Icarus Verilog** | 12.0 or later | Core simulation (`iverilog` / `vvp`) |
 | **Python** | 3.10 or later | Test-program builders and co-simulation |
 | **RISC-V GCC** | 13.0 or later (`riscv-none-elf-*` or `riscv64-unknown-elf-*`) | Compiling firmware and test programs |
-| **Vivado** | 2023.2 *(optional)* | FPGA synthesis and implementation for Digilent Arty A7-100T (xc7a100tcsg324-1) |
+| **Vivado** | 2023.2 *(optional)* | FPGA builds |
 
 Set `RISCV_TC=/path/to/toolchain/bin` to point at a non-`PATH` toolchain.
 
@@ -86,26 +83,13 @@ Set `RISCV_TC=/path/to/toolchain/bin` to point at a non-`PATH` toolchain.
 
 ## Build & Test
 
-A single top-level **Makefile** covers the most common workflows. For fine-grained control every action is also available directly through `build.sh`.
-
-### Makefile targets
-
-```bash
-make              # compile RTL + run Lockstep & TMR simulations
-make test         # full regression check against tests/expected.txt
-make clean        # remove simulation and build artifacts
-make help         # list all targets
-```
-
-### All `build.sh` actions
-
 ```bash
 ./build.sh sim        # Lockstep and TMR clean & fault-injected simulations
 ./build.sh clean      # remove build and simulation artifacts
 ./run_tests.sh        # full regression battery checked against tests/expected.txt
 ```
 
-For in depth results and per-test details: **[tests.md](tests.md)**.
+`make` runs the smoke test; `make help` lists the shortcuts for the other scripts.
 
 ---
 
@@ -149,9 +133,6 @@ A fault in any single core is filtered instantly in hardware with zero latency p
 
 ```
 MIST-ESR/
-├── Makefile                    top-level build & test entry point
-├── build.sh                    fine-grained simulation & test driver
-├── tests.md                    comprehensive verification & test report
 ├── rtl/
 │   ├── mist_esr_soc.sv         Dual-Core Lockstep (DCLS) safety SoC
 │   ├── mist_esr_tmr_soc.sv     Triple Modular Redundancy (TMR) safety SoC
