@@ -79,8 +79,11 @@ module mist_esr_repair #(parameter int VW = 1) (
   wire [2:0] outlier = {!eq02 && !eq12, !eq01 && !eq12, !eq01 && !eq02};
   wire       all_eq  = eq01 && eq02 && eq12;
   wire       none_eq = !eq01 && !eq02 && !eq12;
-  // The cores that are not under repair must agree with each other.
-  wire [2:0] out_of_use = s.failed | ((s.st != IDLE) ? s.bad : 3'b000);
+  // The cores that are not under repair must agree with each other, until they have halted (the
+  // comparison is two cycles late: the first cycle of COPY sees the last one before the halt).
+  // Halted cores do nothing: a difference then is an upset in q0..q2.
+  wire       until_halted = (s.st == HALT) || (s.st == COPY && s.cnt == '0);
+  wire [2:0] out_of_use = s.failed | (until_halted ? s.bad : 3'b000);
   wire       good_differ = (out_of_use[0] && !eq12) || (out_of_use[1] && !eq02) || (out_of_use[2] && !eq01);
 
   assign repairing       = (s.st != IDLE);
