@@ -1,0 +1,12 @@
+MIST-ESR, TMR core on the Digilent Arty A7-100T (xc7a100tcsg324-1), Vivado 2023.2, RTL commit 780bcfc
+Clock 110 MHz: WNS +0.123 ns, WHS +0.043 ns after routing. Whole design with memories, UART and clock generator:
+LUT 7499, FF 3680, block RAM tiles 72, DSP 12
+
+|      Instance      |       Module      | Total LUTs | Logic LUTs | LUTRAMs | SRLs |  FFs | RAMB36 | RAMB18 | DSP Blocks |
+| arty_top           |             (top) |       7499 |       7367 |     132 |    0 | 3680 |     72 |      0 |         12 |
+|   u_soc            |          arty_soc |       7498 |       7366 |     132 |    0 | 3676 |     72 |      0 |         12 |
+|     u_core         |      mist_esr_tmr |       7435 |       7303 |     132 |    0 | 3518 |      0 |      0 |         12 |
+|       u_core0      |   mist_es_core__1 |       2217 |       2173 |      44 |    0 |  887 |      0 |      0 |          4 |
+|       u_core1      |   mist_es_core__2 |       2228 |       2184 |      44 |    0 |  887 |      0 |      0 |          4 |
+|       u_core2      |      mist_es_core |       2225 |       2181 |      44 |    0 |  888 |      0 |      0 |          4 |
+|       u_repair     |   mist_esr_repair |        611 |        611 |       0 |    0 |  856 |      0 |      0 |          0 |

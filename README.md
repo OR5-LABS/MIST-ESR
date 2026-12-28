@@ -45,7 +45,19 @@ A fault-tolerant **RV32IMAC** core: two copies in lockstep detect a fault, three
 
 ---
 
-@@AREA@@
+## Size and speed
+
+TMR core (three cores, voter and repair) on the Digilent Arty A7-100T, measured with Vivado 2023.2 and on the board.
+
+| | |
+| :--- | :--- |
+| **Clock** | 110 MHz |
+| **CoreMark** | 1.841 CoreMark/MHz (202.6 at 110 MHz) |
+| **Dhrystone** | 0.751 DMIPS/MHz (82.6 DMIPS at 110 MHz) |
+| **LUTs / flip-flops / DSP** | 7,435 / 3,518 / 12 |
+| **Block RAM** | three copies of the memories, one for each core |
+
+Test methods and results: **[tests.md](tests.md)**
 
 ---
 

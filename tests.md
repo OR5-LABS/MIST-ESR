@@ -1,7 +1,7 @@
 # Verification and test report: MIST-ESR
 
 MIST-ESR combines two or three copies of the MIST-ES core (RV32IMAC with Zicsr, Zifencei and Zicntr, Machine mode).
-All results below belong to RTL commit `@@COMMIT@@`. Simulator: Verilator 5.036.
+All results below belong to RTL commit `780bcfc`. Simulator: Verilator 5.036.
 
 An *upset* is one register bit that flips at a random time. A *reported double fault* is a case that the design cannot
 correct and says so (`uncorrectable`, or a core given up).
@@ -12,11 +12,11 @@ The tests run on the TMR core: three cores, voter and repair (`rtl/mist_esr_tmr.
 
 | Method | Without upsets | With random upsets |
 | :--- | :--- | :--- |
-| RISC-V architecture tests (`riscv-arch-test` `ff048d2`, Sail 0.17.1 reference) | @@ARCH@@ | @@ARCHSEU@@ |
-| Random programs compared with Spike, memory always ready | @@SPIKE0@@ | @@SPIKE0SEU@@ |
-| The same with random memory wait states | @@SPIKE1@@ | @@SPIKE1SEU@@ |
+| RISC-V architecture tests (`riscv-arch-test` `ff048d2`, Sail 0.17.1 reference) | **145 / 145** | 10 runs of all tests: 1,415 of 1,450 passed, 35 reported double faults, no unreported error |
+| Random programs compared with Spike, memory always ready | 20,000,000 instructions, 0 differences | 19,771,132 instructions, 34,952 upsets, 9,868 repairs: 0 differences, 56 of 2,000 programs ended by a reported double fault |
+| The same with random memory wait states | 20,000,000 instructions, 0 differences | 9,853,875 instructions, 23,635 upsets, 5,414 repairs: 0 differences, 41 of 1,000 programs ended by a reported double fault |
 | Upset test: a program must run exactly as without upsets | – | @@SEU@@ |
-| CoreMark and Dhrystone on the Arty A7-100T | @@BOARD@@ | – |
+| CoreMark and Dhrystone on the Arty A7-100T | validated, 110 MHz: 1.841 CoreMark/MHz, 0.751 DMIPS/MHz | – |
 
 ## 2. Repository regression
 
@@ -48,9 +48,9 @@ kept three times, and a missing `x0`, `mepc`, `mcycleh`, `pc` or general registe
 ### What the redundancy cannot do
 
 Two upsets that are hidden in different cores at the same time can exceed the design. In the comparison with Spike,
-@@DOUBLE@@ programs ended with a reported double fault. In an earlier round, 1 program of 27.6 million compared
-instructions with 54,251 upsets took a wrong branch without a report: two faulty cores made the same wrong decision and
-outvoted the third. The rate of upsets in these tests is far above that of any real environment.
+97 of 3,000 programs ended with a reported double fault. In an earlier round, 1 program of 27.6 million compared
+instructions with 54,251 upsets took a wrong branch without a report, and in a later one 2 of 1,000 programs had a wrong
+value without a report: two cores had the same wrong bit, or made the same wrong decision, and outvoted the third. The rate of upsets in these tests is far above that of any real environment.
 
 ## 4. RISC-V architecture tests
 
@@ -77,7 +77,24 @@ into the repair logic, because the trap state is read from the first core.
 
 ## 6. FPGA
 
-@@FPGA@@
+Digilent Arty A7-100T, Vivado 2023.2, benchmark SoC of `fpga/arty_bench` with the TMR core. Logs: `fpga/arty_bench/results`.
+
+| | |
+| :--- | :--- |
+| Clock | 110 MHz, WNS +0.123 ns, WHS +0.043 ns after routing |
+| CoreMark 1.0, 5,500 iterations, 27.1 s | 202.6 CoreMark, **1.841 CoreMark/MHz**, "Correct operation validated" |
+| Dhrystone 2.1, 500,000 runs | 82.6 DMIPS, **0.751 DMIPS/MHz** |
+
+The PC, which records when each UART line arrives, measured the same run time for CoreMark (27.15 s).
+
+| Part | LUTs | Flip-flops | DSP | Block RAM |
+| :--- | :---: | :---: | :---: | :---: |
+| One core | 2,217 to 2,228 | 887 to 888 | 4 | – |
+| Repair logic with the comparison | 611 | 856 | – | – |
+| **TMR core (3 cores, voter, repair)** | **7,435** | **3,518** | **12** | – |
+| Whole SoC | 7,499 | 3,680 | 12 | 72 |
+
+The 72 block RAMs are three copies of 64 KB program and 32 KB data memory. No upsets were injected on the board.
 
 ## 7. Not covered
 
