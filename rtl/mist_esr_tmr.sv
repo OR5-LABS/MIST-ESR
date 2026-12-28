@@ -118,11 +118,13 @@ module mist_esr_tmr
   // ---- outputs of each core as one vector ------------------------------------
   // The comparison (mist_esr_repair.sv) ignores fields that mean nothing in a cycle, such as an address
   // without a request: these values of a repaired core may differ.
-  localparam int VW = 6*XLEN + 5 + 4 + 5;
+  // The fetch address is the slowest signal of the core and is left out: a wrong one shows as a wrong pc or
+  // instruction at the next retirement.
+  localparam int VW = 5*XLEN + 5 + 4 + 5;
   logic [VW-1:0] o [0:2];
   for (genvar k = 0; k < 3; k++) begin : g_out
     assign o[k] = { i_en[k], d_re[k], d_we[k], rv[k], rwe[k], d_be[k], rrd[k],
-                    i_addr[k], d_addr[k], d_wdata[k], rpc[k], rin[k], rval[k] };
+                    d_addr[k], d_wdata[k], rpc[k], rin[k], rval[k] };
     assign core_imem_addr[k] = i_addr[k];
     assign core_imem_en[k]   = i_en[k];
     assign core_dmem_addr[k] = d_addr[k];
@@ -132,9 +134,10 @@ module mist_esr_tmr
   // ---- bitwise majority voters (mask any single faulty core, per bit) ------
   `define MAJ3(a,b,c) (((a)&(b)) | ((a)&(c)) | ((b)&(c)))
   wire [VW-1:0] v = `MAJ3(o[0], o[1], o[2]);
+  assign v_i_addr = `MAJ3(i_addr[0], i_addr[1], i_addr[2]);
   wire [XLEN-1:0] v_i_addr, v_d_addr, v_d_wd, v_rpc, v_rin, v_rval;
   wire [3:0] v_d_be; wire [4:0] v_rrd; wire v_i_en, v_d_re, v_d_we, v_rv, v_rwe;
-  assign {v_i_en, v_d_re, v_d_we, v_rv, v_rwe, v_d_be, v_rrd, v_i_addr, v_d_addr, v_d_wd, v_rpc, v_rin, v_rval} = v;
+  assign {v_i_en, v_d_re, v_d_we, v_rv, v_rwe, v_d_be, v_rrd, v_d_addr, v_d_wd, v_rpc, v_rin, v_rval} = v;
 
   // ---- comparison, fault reporting, repair ------------------------------------
   mist_esr_repair #(.VW(VW), .SCRUB(SCRUB)) u_repair (

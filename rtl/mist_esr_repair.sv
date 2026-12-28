@@ -28,7 +28,7 @@
 // through the register port.
 // ============================================================================
 module mist_esr_repair #(
-  parameter int VW    = 206,
+  parameter int VW    = 174,
   parameter int SCRUB = 1 << 20           // clock cycles between two repairs without a fault; 0 = none
 )(
   input  logic            clk,
@@ -57,13 +57,13 @@ module mist_esr_repair #(
   localparam logic [5:0] LAST = 6'd44;
 
   // ---- comparison: outputs registered, then equality registered -------------
-  // {fetch, read, write, retire, rd written, byte enables, rd, fetch address, data address, store data, pc, instruction, result}
+  // {fetch, read, write, retire, rd written, byte enables, rd, data address, store data, pc, instruction, result}
   (* dont_touch = "true" *) logic [VW-1:0] q0, q1, q2;
   function automatic logic [VW-1:0] used(input logic [VW-1:0] x);      // fields without meaning become 0
-    logic ie, re, we, rv, rw; logic [3:0] be; logic [4:0] rd; logic [31:0] ia, da, wd, pc, in, val;
-    {ie, re, we, rv, rw, be, rd, ia, da, wd, pc, in, val} = x;
+    logic ie, re, we, rv, rw; logic [3:0] be; logic [4:0] rd; logic [31:0] da, wd, pc, in, val;
+    {ie, re, we, rv, rw, be, rd, da, wd, pc, in, val} = x;
     rw = rv & rw;
-    used = {ie, re, we, rv, rw, be & {4{re|we}}, rd & {5{rw}}, ia & {32{ie}}, da & {32{re|we}}, wd & {32{we}},
+    used = {ie, re, we, rv, rw, be & {4{re|we}}, rd & {5{rw}}, da & {32{re|we}}, wd & {32{we}},
             pc & {32{rv}}, in & {32{rv}}, val & {32{rw}}};
   endfunction
   logic eq01, eq02, eq12;

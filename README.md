@@ -29,7 +29,7 @@ A fault-tolerant **RV32IMAC** core: two copies in lockstep detect a fault, three
 | **DCLS Comparator** | Comparison of fetch address, memory request and retired instruction in every cycle |
 | **Fault Reaction (DCLS)** | `lockstep_err` in the same cycle and a sticky `fault` bit; the SoC reports and does not stop the cores |
 | **TMR Voting** | 2-of-3 bitwise majority voter on all outputs |
-| **TMR Repair** | All registers are voted and rewritten in the three cores, about 200 clock cycles for each repair |
+| **TMR Repair** | All registers are voted and rewritten in the three cores, about 280 clock cycles for each repair |
 | **Privilege Modes** | Machine (M) |
 | **Bus Interfaces** | Separate synchronous instruction and data ports with a wait input (`mist_esr_tmr`) |
 | **Debug** | RISC-V External Debug via JTAG (debug spec 0.13.2, DTM + DM) |
@@ -116,11 +116,12 @@ The state of the repair logic itself is kept three times and voted.
 
 Limits:
 
-- An upset in a register is repaired when it first changes an output. Until then a second upset in the same
-  register bit of another core cannot be corrected. There is no periodic scrubbing.
+- An upset in a register is repaired when it first changes an output, or by the periodic repair (parameter `SCRUB`,
+  every 2^20 clock cycles by default). Two hidden upsets in different cores at the same time can exceed the design:
+  most such cases are reported as uncorrectable, but not all, because two faulty cores can agree with each other.
 - The voter, the comparators, the clock, the reset and the memories are single; the memories have no error correction.
 - The cores are built with `SECURE=0` (Machine mode only). User mode and PMP state cannot be restored by a repair.
-- The cores stand still for about 200 cycles in each repair, so an interrupt can be served that much later.
+- The cores stand still for about 280 cycles in each repair, also in the periodic ones, so an interrupt can be served that much later.
 - No safety certification (ISO 26262, IEC 61508, DO-254) has been done.
 
 ### Memory Map

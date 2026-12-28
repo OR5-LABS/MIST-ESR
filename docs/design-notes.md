@@ -29,13 +29,14 @@ instructions are compared in every cycle; a difference raises `lockstep_err` in 
 The cores are not stopped: reacting to `fault` is up to the system.
 
 **Triple modular redundancy** (`rtl/mist_esr_tmr.sv`). All outputs of three cores go through a 2-of-3 vote, in the same
-cycle. The comparison behind it has two register stages, so that it does not limit the clock; a fault is masked at
+cycle. For a high clock each core reads its own copies of the memories, before the voter; a wrong address then reaches
+one core only. Writes are always voted. The comparison behind it has two register stages, so that it does not limit the clock; a fault is masked at
 once, and reported two cycles later.
 
 **Repair** (`rtl/mist_esr_repair.sv`). The core that disagreed would stay out of step, and a second fault would
 then have no majority. The repair logic uses the debug port of the cores: it halts all three at an instruction
-boundary, reads each register from the three cores, votes, and writes the result to all of them, 4 cycles for each of
-45 registers. The cores then continue together. A core that does not halt is reset first. A core that needs a fourth
+boundary, reads each register from the three cores, votes, and writes the result to all of them, 6 cycles for each of
+45 registers. The same repair also runs periodically without a fault. The cores then continue together. A core that does not halt is reset first. A core that needs a fourth
 repair without 1,024 good cycles in between is given up (`core_failed`).
 
 - The state of the repair logic and the copied value are kept three times and voted. Each core has its own control
@@ -50,9 +51,11 @@ number of PASS and FAIL lines of every script with `tests/expected.txt`.
 
 ## Known limitations
 
-- A wrong bit stays unnoticed until it changes an output. A second upset in the same bit of another core before that
-  cannot be corrected. There is no periodic scrubbing.
-- During the few cycles until the cores have halted, a second fault is reported as uncorrectable.
+- A wrong bit stays unnoticed until it changes an output, or until the periodic repair (`SCRUB`, every 2^20 cycles by
+  default) removes it. Two such bits in different cores at the same time can exceed the design. Usually this is
+  reported (`uncorrectable`), because the three cores then disagree in three ways. It is not reported if two faulty
+  cores agree with each other, for example if both take the same wrong branch. Random tests with one upset every 1,500
+  to 3,000 cycles, far more than in any real environment, have shown this case.
 - Voter, comparison, clock, reset and memories exist once; the memories have no error correction.
 - Machine mode only: the repair cannot restore User mode and PMP state (`SECURE=1`).
 - Inputs of the TMR core must be synchronous to its clock, or the cores see a change in different cycles.
