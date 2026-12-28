@@ -30,7 +30,7 @@ module tb_mist_esr;
     for (i=0;i<8192;i=i+1) begin dut.imem[i]=32'h13; dut.dram[i]=0; end
     $display("[TB] Loading IMEM: %s", imem_file);
     $readmemh(imem_file, dut.imem);
-    rst=1; repeat(4) @(posedge clk); rst=0; $display("[TB] Reset released");
+    rst=1; repeat(4) @(posedge clk); #1 rst=0; $display("[TB] Reset released");
   end
 
   // Fault-injection: corrupt the checker core's PC mid-run; the comparator

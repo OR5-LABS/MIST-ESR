@@ -9,10 +9,15 @@
 // high-integrity fault tolerance. All three cores are fed the *voted* memory
 // data so they share one coherent view.
 //
+// Repair: on a disagreement rtl/mist_esr_repair.sv halts all three cores at the
+// next instruction boundary, votes every register and writes the result back to
+// all three, then resumes them together (mist_esr_repair.sv has the details).
+//
 // Reporting: `fault_corrected` pulses when a core disagrees with the majority
-// (and it was masked); `fault_core[2:0]` flags the outlier; `uncorrectable`
-// (sticky `fault_unc`) asserts if no two cores agree (a second, unmaskable
-// fault).
+// (and it was masked); `fault_core[2:0]` flags the outlier; `repairing` is 1
+// while the cores are stopped for a repair; `core_failed[2:0]` marks a core that
+// repairs could not bring back; `uncorrectable` (sticky `fault_unc`) asserts if
+// no two usable cores agree.
 // ============================================================================
 `include "three_sipp_esr_pkg.sv"
 
@@ -32,6 +37,8 @@ module mist_esr_tmr_soc
   output logic [2:0]        fault_core,      // which core(s) disagreed with majority
   output logic              uncorrectable,   // pulse: no majority (>=2 faulty)
   output logic              fault_unc,        // sticky uncorrectable
+  output logic              repairing,        // cores stopped, registers being repaired
+  output logic [2:0]        core_failed,      // sticky: core given up after repeated repairs
   output logic              retire_valid,
   output logic [XLEN-1:0]   retire_pc,
   output logic [XLEN-1:0]   retire_instr,
@@ -53,71 +60,72 @@ module mist_esr_tmr_soc
 
   logic [XLEN-1:0] imem_rdata, dmem_rdata;   // voted memory data (shared)
 
-  // three explicit instances (explicit names keep fault-injection paths simple)
-  mist_es_core u_core0 (
-    .clk(clk), .rst(rst), .imem_addr(i_addr[0]), .imem_rdata(imem_rdata),
+  // repair port (the debug port of the cores)
+  logic            rep_halt, rep_resume, rep_valid, rep_csr;
+  logic [2:0]      rep_rst, halted;
+  logic [11:0]     rep_regno;
+  logic [XLEN-1:0] ar_rdata [0:2];
+
+  // three explicit instances (explicit names keep fault-injection paths simple);
+  // dont_touch: synthesis must not merge the copies
+  (* dont_touch = "true" *) mist_es_core u_core0 (
+    .clk(clk), .rst(rst | rep_rst[0]), .imem_addr(i_addr[0]), .imem_rdata(imem_rdata),
     .dmem_addr(d_addr[0]), .dmem_re(d_re[0]), .dmem_we(d_we[0]), .dmem_be(d_be[0]),
     .dmem_wdata(d_wdata[0]), .dmem_rdata(dmem_rdata),
-    .irq_timer(1'b0), .irq_soft(1'b0), .irq_ext(1'b0), .mem_stall(1'b0),
+    .irq_timer(1'b0), .irq_soft(1'b0), .irq_ext(1'b0), .mem_stall(1'b0), .mem_req(),
     .retire_valid(rv[0]), .retire_pc(rpc[0]), .retire_instr(rin[0]),
-    .retire_rd_we(rwe[0]), .retire_rd(rrd[0]), .retire_rd_val(rval[0]));
-  mist_es_core u_core1 (
-    .clk(clk), .rst(rst), .imem_addr(i_addr[1]), .imem_rdata(imem_rdata),
+    .retire_rd_we(rwe[0]), .retire_rd(rrd[0]), .retire_rd_val(rval[0]),
+    .dbg_haltreq(rep_halt), .dbg_resumereq(rep_resume), .dbg_halted(halted[0]),
+    .dbg_ar_valid(rep_valid), .dbg_ar_write(rep_valid), .dbg_ar_csr(rep_csr),
+    .dbg_ar_regno(rep_regno), .dbg_ar_wdata(rep_wdata), .dbg_ar_rdata(ar_rdata[0]), .dbg_ar_done());
+  (* dont_touch = "true" *) mist_es_core u_core1 (
+    .clk(clk), .rst(rst | rep_rst[1]), .imem_addr(i_addr[1]), .imem_rdata(imem_rdata),
     .dmem_addr(d_addr[1]), .dmem_re(d_re[1]), .dmem_we(d_we[1]), .dmem_be(d_be[1]),
     .dmem_wdata(d_wdata[1]), .dmem_rdata(dmem_rdata),
-    .irq_timer(1'b0), .irq_soft(1'b0), .irq_ext(1'b0), .mem_stall(1'b0),
+    .irq_timer(1'b0), .irq_soft(1'b0), .irq_ext(1'b0), .mem_stall(1'b0), .mem_req(),
     .retire_valid(rv[1]), .retire_pc(rpc[1]), .retire_instr(rin[1]),
-    .retire_rd_we(rwe[1]), .retire_rd(rrd[1]), .retire_rd_val(rval[1]));
-  mist_es_core u_core2 (
-    .clk(clk), .rst(rst), .imem_addr(i_addr[2]), .imem_rdata(imem_rdata),
+    .retire_rd_we(rwe[1]), .retire_rd(rrd[1]), .retire_rd_val(rval[1]),
+    .dbg_haltreq(rep_halt), .dbg_resumereq(rep_resume), .dbg_halted(halted[1]),
+    .dbg_ar_valid(rep_valid), .dbg_ar_write(rep_valid), .dbg_ar_csr(rep_csr),
+    .dbg_ar_regno(rep_regno), .dbg_ar_wdata(rep_wdata), .dbg_ar_rdata(ar_rdata[1]), .dbg_ar_done());
+  (* dont_touch = "true" *) mist_es_core u_core2 (
+    .clk(clk), .rst(rst | rep_rst[2]), .imem_addr(i_addr[2]), .imem_rdata(imem_rdata),
     .dmem_addr(d_addr[2]), .dmem_re(d_re[2]), .dmem_we(d_we[2]), .dmem_be(d_be[2]),
     .dmem_wdata(d_wdata[2]), .dmem_rdata(dmem_rdata),
-    .irq_timer(1'b0), .irq_soft(1'b0), .irq_ext(1'b0), .mem_stall(1'b0),
+    .irq_timer(1'b0), .irq_soft(1'b0), .irq_ext(1'b0), .mem_stall(1'b0), .mem_req(),
     .retire_valid(rv[2]), .retire_pc(rpc[2]), .retire_instr(rin[2]),
-    .retire_rd_we(rwe[2]), .retire_rd(rrd[2]), .retire_rd_val(rval[2]));
+    .retire_rd_we(rwe[2]), .retire_rd(rrd[2]), .retire_rd_val(rval[2]),
+    .dbg_haltreq(rep_halt), .dbg_resumereq(rep_resume), .dbg_halted(halted[2]),
+    .dbg_ar_valid(rep_valid), .dbg_ar_write(rep_valid), .dbg_ar_csr(rep_csr),
+    .dbg_ar_regno(rep_regno), .dbg_ar_wdata(rep_wdata), .dbg_ar_rdata(ar_rdata[2]), .dbg_ar_done());
+
+  // ---- outputs of each core as one vector ------------------------------------
+  // A field counts only while it means something (address with a request, result
+  // with a retirement): the unused values of a repaired core may differ.
+  localparam int VW = 5*XLEN + XLEN + 4 + 5 + 4;
+  logic [VW-1:0] o [0:2];
+  for (genvar k = 0; k < 3; k++) begin : g_out
+    wire req = d_re[k] | d_we[k];
+    assign o[k] = { i_addr[k], d_re[k], d_we[k], rv[k], rv[k] & rwe[k],
+                    d_addr[k]  & {XLEN{req}}, d_be[k] & {4{req}}, d_wdata[k] & {XLEN{d_we[k]}},
+                    rpc[k] & {XLEN{rv[k]}}, rin[k] & {XLEN{rv[k]}},
+                    rrd[k] & {5{rv[k] & rwe[k]}}, rval[k] & {XLEN{rv[k] & rwe[k]}} };
+  end
 
   // ---- bitwise majority voters (mask any single faulty core, per bit) ------
   `define MAJ3(a,b,c) (((a)&(b)) | ((a)&(c)) | ((b)&(c)))
-  wire [XLEN-1:0] v_i_addr = `MAJ3(i_addr[0], i_addr[1], i_addr[2]);
-  wire [XLEN-1:0] v_d_addr = `MAJ3(d_addr[0], d_addr[1], d_addr[2]);
-  wire            v_d_re   = `MAJ3(d_re[0],   d_re[1],   d_re[2]);
-  wire            v_d_we   = `MAJ3(d_we[0],   d_we[1],   d_we[2]);
-  wire [3:0]      v_d_be   = `MAJ3(d_be[0],   d_be[1],   d_be[2]);
-  wire [XLEN-1:0] v_d_wd   = `MAJ3(d_wdata[0],d_wdata[1],d_wdata[2]);
-  wire            v_rv     = `MAJ3(rv[0],  rv[1],  rv[2]);
-  wire            v_rwe    = `MAJ3(rwe[0], rwe[1], rwe[2]);
-  wire [4:0]      v_rrd    = `MAJ3(rrd[0], rrd[1], rrd[2]);
-  wire [XLEN-1:0] v_rpc    = `MAJ3(rpc[0], rpc[1], rpc[2]);
-  wire [XLEN-1:0] v_rin    = `MAJ3(rin[0], rin[1], rin[2]);
-  wire [XLEN-1:0] v_rval   = `MAJ3(rval[0],rval[1],rval[2]);
+  wire [VW-1:0] v = `MAJ3(o[0], o[1], o[2]);
+  wire [XLEN-1:0] rep_wdata = `MAJ3(ar_rdata[0], ar_rdata[1], ar_rdata[2]);
+  wire [XLEN-1:0] v_i_addr, v_d_addr, v_d_wd, v_rpc, v_rin, v_rval;
+  wire [3:0] v_d_be; wire [4:0] v_rrd; wire v_d_re, v_d_we, v_rv, v_rwe;
+  assign {v_i_addr, v_d_re, v_d_we, v_rv, v_rwe, v_d_addr, v_d_be, v_d_wd, v_rpc, v_rin, v_rrd, v_rval} = v;
 
-  // ---- agreement / fault reporting -----------------------------------------
-  // exact pairwise equality of the full observable output set
-  // (continuous assigns so every core-output change is in the sensitivity).
-  wire ok01 = (i_addr[0]==i_addr[1]) && (d_addr[0]==d_addr[1]) && (d_re[0]==d_re[1]) &&
-              (d_we[0]==d_we[1]) && (d_be[0]==d_be[1]) && (d_wdata[0]==d_wdata[1]) &&
-              (rv[0]==rv[1]) && (rwe[0]==rwe[1]) && (rrd[0]==rrd[1]) &&
-              (rpc[0]==rpc[1]) && (rin[0]==rin[1]) && (rval[0]==rval[1]);
-  wire ok02 = (i_addr[0]==i_addr[2]) && (d_addr[0]==d_addr[2]) && (d_re[0]==d_re[2]) &&
-              (d_we[0]==d_we[2]) && (d_be[0]==d_be[2]) && (d_wdata[0]==d_wdata[2]) &&
-              (rv[0]==rv[2]) && (rwe[0]==rwe[2]) && (rrd[0]==rrd[2]) &&
-              (rpc[0]==rpc[2]) && (rin[0]==rin[2]) && (rval[0]==rval[2]);
-  wire ok12 = (i_addr[1]==i_addr[2]) && (d_addr[1]==d_addr[2]) && (d_re[1]==d_re[2]) &&
-              (d_we[1]==d_we[2]) && (d_be[1]==d_be[2]) && (d_wdata[1]==d_wdata[2]) &&
-              (rv[1]==rv[2]) && (rwe[1]==rwe[2]) && (rrd[1]==rrd[2]) &&
-              (rpc[1]==rpc[2]) && (rin[1]==rin[2]) && (rval[1]==rval[2]);
-
-  assign fault_corrected = !rst && !(ok01 && ok02 && ok12) && (ok01 || ok02 || ok12);
-  assign uncorrectable   = !rst && !ok01 && !ok02 && !ok12;
-  // outlier = the core outside the agreeing pair
-  assign fault_core[0] = !rst && !ok01 && !ok02;   // core0 disagrees with 1 and 2
-  assign fault_core[1] = !rst && !ok01 && !ok12;   // core1 disagrees with 0 and 2
-  assign fault_core[2] = !rst && !ok02 && !ok12;   // core2 disagrees with 0 and 1
-
-  always_ff @(posedge clk) begin
-    if (rst) fault_unc <= 1'b0;
-    else if (uncorrectable) fault_unc <= 1'b1;
-  end
+  // ---- agreement, fault reporting, repair ------------------------------------
+  mist_esr_repair u_repair (
+    .clk(clk), .rst(rst), .eq01(o[0] == o[1]), .eq02(o[0] == o[2]), .eq12(o[1] == o[2]), .halted(halted),
+    .halt(rep_halt), .resume(rep_resume), .core_rst(rep_rst), .ar_valid(rep_valid), .ar_csr(rep_csr), .ar_regno(rep_regno),
+    .fault_corrected(fault_corrected), .fault_core(fault_core), .uncorrectable(uncorrectable), .fault_unc(fault_unc),
+    .repairing(repairing), .core_failed(core_failed));
 
   // ---- voted retire = system retire ----------------------------------------
   assign retire_valid=v_rv; assign retire_pc=v_rpc; assign retire_instr=v_rin;
