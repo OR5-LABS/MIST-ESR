@@ -7,8 +7,7 @@
 // voter (a&b)|(a&c)|(b&c) on every core output produces the system output. A
 // single faulty core is outvoted on every bit, so memory and retire stay
 // correct and the program keeps running through the fault — the basis of
-// high-integrity fault tolerance. All three cores are fed the *voted* memory
-// data so they share one coherent view. The interrupt lines and mem_stall must be
+// high-integrity fault tolerance. The interrupt lines and mem_stall must be
 // synchronous to clk: all cores have to see a change in the same cycle.
 //
 // Repair: on a disagreement rtl/mist_esr_repair.sv halts all three cores at the
@@ -74,6 +73,9 @@ module mist_esr_tmr
   logic            rv [0:2], rwe [0:2];
   logic [XLEN-1:0] rpc [0:2], rin [0:2], rval [0:2];
   logic [4:0]      rrd [0:2];
+  logic            wwe [0:2];                      // register writes, one cycle after the retirement
+  logic [4:0]      wrd [0:2];
+  logic [XLEN-1:0] wval [0:2];
 
   // repair port (the debug port of the cores)
   logic [2:0]      rep_halt, rep_resume, rep_rst, rep_valid, rep_write, rep_csr, halted;
@@ -82,34 +84,37 @@ module mist_esr_tmr
   logic [31:0]     rep_wdata;
 
   // three explicit instances (explicit names keep fault-injection paths simple);
-  // dont_touch: synthesis must not merge the copies
-  (* dont_touch = "true" *) mist_es_core #(.RESET_PC(RESET_PC)) u_core0 (
+  // keep_hierarchy: synthesis must not merge the copies (check the size of each core in the utilization report)
+  (* keep_hierarchy = "yes" *) mist_es_core #(.RESET_PC(RESET_PC)) u_core0 (
     .clk(clk), .rst(rst | rep_rst[0]), .imem_addr(i_addr[0]), .imem_en(i_en[0]), .imem_rdata(imem_rdata[0]),
     .dmem_addr(d_addr[0]), .dmem_re(d_re[0]), .dmem_we(d_we[0]), .dmem_be(d_be[0]),
     .dmem_wdata(d_wdata[0]), .dmem_rdata(dmem_rdata[0]),
     .irq_timer(irq_timer), .irq_soft(irq_soft), .irq_ext(irq_ext), .mem_stall(mem_stall),
     .retire_valid(rv[0]), .retire_pc(rpc[0]), .retire_instr(rin[0]),
     .retire_rd_we(rwe[0]), .retire_rd(rrd[0]), .retire_rd_val(rval[0]),
+    .wr_we(wwe[0]), .wr_rd(wrd[0]), .wr_val(wval[0]),
     .dbg_haltreq(rep_halt[0]), .dbg_resumereq(rep_resume[0]), .dbg_halted(halted[0]),
     .dbg_ar_valid(rep_valid[0]), .dbg_ar_write(rep_write[0]), .dbg_ar_csr(rep_csr[0]),
     .dbg_ar_regno(rep_regno[0]), .dbg_ar_wdata(rep_wdata), .dbg_ar_rdata(ar_rdata[0]), .dbg_ar_done());
-  (* dont_touch = "true" *) mist_es_core #(.RESET_PC(RESET_PC)) u_core1 (
+  (* keep_hierarchy = "yes" *) mist_es_core #(.RESET_PC(RESET_PC)) u_core1 (
     .clk(clk), .rst(rst | rep_rst[1]), .imem_addr(i_addr[1]), .imem_en(i_en[1]), .imem_rdata(imem_rdata[1]),
     .dmem_addr(d_addr[1]), .dmem_re(d_re[1]), .dmem_we(d_we[1]), .dmem_be(d_be[1]),
     .dmem_wdata(d_wdata[1]), .dmem_rdata(dmem_rdata[1]),
     .irq_timer(irq_timer), .irq_soft(irq_soft), .irq_ext(irq_ext), .mem_stall(mem_stall),
     .retire_valid(rv[1]), .retire_pc(rpc[1]), .retire_instr(rin[1]),
     .retire_rd_we(rwe[1]), .retire_rd(rrd[1]), .retire_rd_val(rval[1]),
+    .wr_we(wwe[1]), .wr_rd(wrd[1]), .wr_val(wval[1]),
     .dbg_haltreq(rep_halt[1]), .dbg_resumereq(rep_resume[1]), .dbg_halted(halted[1]),
     .dbg_ar_valid(rep_valid[1]), .dbg_ar_write(rep_write[1]), .dbg_ar_csr(rep_csr[1]),
     .dbg_ar_regno(rep_regno[1]), .dbg_ar_wdata(rep_wdata), .dbg_ar_rdata(ar_rdata[1]), .dbg_ar_done());
-  (* dont_touch = "true" *) mist_es_core #(.RESET_PC(RESET_PC)) u_core2 (
+  (* keep_hierarchy = "yes" *) mist_es_core #(.RESET_PC(RESET_PC)) u_core2 (
     .clk(clk), .rst(rst | rep_rst[2]), .imem_addr(i_addr[2]), .imem_en(i_en[2]), .imem_rdata(imem_rdata[2]),
     .dmem_addr(d_addr[2]), .dmem_re(d_re[2]), .dmem_we(d_we[2]), .dmem_be(d_be[2]),
     .dmem_wdata(d_wdata[2]), .dmem_rdata(dmem_rdata[2]),
     .irq_timer(irq_timer), .irq_soft(irq_soft), .irq_ext(irq_ext), .mem_stall(mem_stall),
     .retire_valid(rv[2]), .retire_pc(rpc[2]), .retire_instr(rin[2]),
     .retire_rd_we(rwe[2]), .retire_rd(rrd[2]), .retire_rd_val(rval[2]),
+    .wr_we(wwe[2]), .wr_rd(wrd[2]), .wr_val(wval[2]),
     .dbg_haltreq(rep_halt[2]), .dbg_resumereq(rep_resume[2]), .dbg_halted(halted[2]),
     .dbg_ar_valid(rep_valid[2]), .dbg_ar_write(rep_write[2]), .dbg_ar_csr(rep_csr[2]),
     .dbg_ar_regno(rep_regno[2]), .dbg_ar_wdata(rep_wdata), .dbg_ar_rdata(ar_rdata[2]), .dbg_ar_done());
@@ -121,10 +126,11 @@ module mist_esr_tmr
   // The fetch address is the slowest signal of the core and is left out: a wrong one shows as a wrong pc or
   // instruction at the next retirement.
   localparam int VW = 5*XLEN + 5 + 4 + 5;
-  logic [VW-1:0] o [0:2];
+  wire [VW-1:0] o [0:2];
   for (genvar k = 0; k < 3; k++) begin : g_out
-    assign o[k] = { i_en[k], d_re[k], d_we[k], rv[k], rwe[k], d_be[k], rrd[k],
-                    d_addr[k], d_wdata[k], rpc[k], rin[k], rval[k] };
+    // the result is compared where it is written, from registers: the result path itself has no time for it
+    assign o[k] = { i_en[k], d_re[k], d_we[k], rv[k], wwe[k], d_be[k], wrd[k],
+                    d_addr[k], d_wdata[k], rpc[k], rin[k], wval[k] };
     assign core_imem_addr[k] = i_addr[k];
     assign core_imem_en[k]   = i_en[k];
     assign core_dmem_addr[k] = d_addr[k];
@@ -133,11 +139,19 @@ module mist_esr_tmr
 
   // ---- bitwise majority voters (mask any single faulty core, per bit) ------
   `define MAJ3(a,b,c) (((a)&(b)) | ((a)&(c)) | ((b)&(c)))
-  wire [VW-1:0] v = `MAJ3(o[0], o[1], o[2]);
   assign v_i_addr = `MAJ3(i_addr[0], i_addr[1], i_addr[2]);
-  wire [XLEN-1:0] v_i_addr, v_d_addr, v_d_wd, v_rpc, v_rin, v_rval;
-  wire [3:0] v_d_be; wire [4:0] v_rrd; wire v_i_en, v_d_re, v_d_we, v_rv, v_rwe;
-  assign {v_i_en, v_d_re, v_d_we, v_rv, v_rwe, v_d_be, v_rrd, v_d_addr, v_d_wd, v_rpc, v_rin, v_rval} = v;
+  assign v_i_en   = `MAJ3(i_en[0], i_en[1], i_en[2]);
+  assign v_d_addr = `MAJ3(d_addr[0], d_addr[1], d_addr[2]);
+  assign v_d_re   = `MAJ3(d_re[0], d_re[1], d_re[2]);
+  assign v_d_we   = `MAJ3(d_we[0], d_we[1], d_we[2]);
+  assign v_d_be   = `MAJ3(d_be[0], d_be[1], d_be[2]);
+  assign v_d_wd   = `MAJ3(d_wdata[0], d_wdata[1], d_wdata[2]);
+  assign v_rv     = `MAJ3(rv[0], rv[1], rv[2]);
+  assign v_rwe    = `MAJ3(rwe[0], rwe[1], rwe[2]);
+  assign v_rrd    = `MAJ3(rrd[0], rrd[1], rrd[2]);
+  assign v_rpc    = `MAJ3(rpc[0], rpc[1], rpc[2]);
+  assign v_rin    = `MAJ3(rin[0], rin[1], rin[2]);
+  assign v_rval   = `MAJ3(rval[0], rval[1], rval[2]);
 
   // ---- comparison, fault reporting, repair ------------------------------------
   mist_esr_repair #(.VW(VW), .SCRUB(SCRUB)) u_repair (

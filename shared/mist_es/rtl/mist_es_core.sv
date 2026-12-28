@@ -63,6 +63,10 @@ module mist_es_core
   output logic              retire_rd_we,
   output logic [4:0]        retire_rd,
   output logic [XLEN-1:0]   retire_rd_val,
+  // the register write itself, from registers, one cycle after the retirement
+  output logic              wr_we,
+  output logic [4:0]        wr_rd,
+  output logic [XLEN-1:0]   wr_val,
   // ---- RISC-V external debug (tie haltreq / ar_valid = 0 if no DM) ---------
   input  logic              dbg_haltreq,    // request entry to debug mode
   input  logic              dbg_resumereq,  // pulse: resume from debug
@@ -644,6 +648,9 @@ module mist_es_core
   assign retire_rd_we  = rf_we;
   assign retire_rd     = rd;
   assign retire_rd_val = wb_value;
+  assign wr_we         = rf_we_eff;
+  assign wr_rd         = rf_wa;
+  assign wr_val        = rf_wd;
 
   // ---- RISC-V Formal Interface --------------------------------------------
 `ifdef RISCV_FORMAL
