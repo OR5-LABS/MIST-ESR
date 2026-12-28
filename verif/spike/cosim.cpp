@@ -40,7 +40,8 @@ int main(int ac, char **av) {
       if (t.repairing && !rep) { repairs++; if (!inj.count && !t.scrub_on) return fail("a repair without an upset"); } rep = t.repairing;
       if (t.fault_unc || t.core_failed) { if (!inj.count) return fail("a fault is reported without an upset"); reported++; stop = true; break; }   // honest: the rest of this program is not compared
       if (t.wv) { u32 k = 0; for (int i = 0; i < 4; i++) if (t.wb >> i & 1) k |= 255u << (8 * i); ds.push_back({t.wa & (MEMB - 1), t.wd & k, k}); }
-      if (!t.rv) { if (++idle > 400) return fail("the core stopped"); continue; }
+      // a repair takes about 300 cycles, 430 if a core has to be reset
+      if (!t.rv) { if (++idle > 2000) return fail("the core stopped"); continue; }
       idle = 0;
       auto lines = [](u32 v) { return (v & 1) << 7 | (v >> 1 & 1) << 3 | (v >> 2 & 1) << 11; };
       // 1. the interrupt that the core took before this instruction

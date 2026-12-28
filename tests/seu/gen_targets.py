@@ -21,6 +21,7 @@ for m in re.finditer(r'(?:VlUnpacked<(\w+)/\*(\d+):0\*/, (\d+)>|(CData|SData|IDa
     leaf = path.split('__DOT__')[-1]
     if leaf in ('pmpcfg_r', 'pmpaddr_r', 'mseccfg', 'priv'): continue   # constant 0 with SECURE=0
     if leaf not in regs or leaf.startswith('__V'): continue
+    if leaf == 'scrub_due' and 'g_scrub__DOT__left' not in hdr: continue   # SCRUB=0: a constant, no register
     if m[1]: n, bits, wide = int(m[3]), int(m[2]) + 1, m[1] == 'VlWide'
     elif m[4]: n, bits, wide = 0, int(m[5]) + 1, False
     else: n, bits, wide = 0, int(m[7]) + 1, True
