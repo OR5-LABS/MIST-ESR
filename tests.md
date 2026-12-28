@@ -15,7 +15,7 @@ The tests run on the TMR core: three cores, voter and repair (`rtl/mist_esr_tmr.
 | RISC-V architecture tests (`riscv-arch-test` `ff048d2`, Sail 0.17.1 reference) | **145 / 145** | 10 runs of all tests: 1,415 of 1,450 passed, 35 reported double faults, no unreported error |
 | Random programs compared with Spike, memory always ready | 20,000,000 instructions, 0 differences | 19,771,132 instructions, 34,952 upsets, 9,868 repairs: 0 differences, 56 of 2,000 programs ended by a reported double fault |
 | The same with random memory wait states | 20,000,000 instructions, 0 differences | 9,853,875 instructions, 23,635 upsets, 5,414 repairs: 0 differences, 41 of 1,000 programs ended by a reported double fault |
-| Upset test: a program must run exactly as without upsets | – | @@SEU@@ |
+| Upset test: a program must run exactly as without upsets | – | 24,000 runs, 114,571 upsets, 51,488 repairs: no wrong result, 102 reported double faults |
 | CoreMark and Dhrystone on the Arty A7-100T | validated, 110 MHz: 1.841 CoreMark/MHz, 0.751 DMIPS/MHz | – |
 
 ## 2. Repository regression
@@ -40,7 +40,12 @@ loads and stores of every size, multiply, divide, atomics, LR/SC, compressed cod
 - leave every restored register equal in the three cores after each repair;
 - report a double fault if there was one, in at most 2 % of the runs.
 
-@@SEUTABLE@@
+| Periodic repair | Runs | Upsets | Repairs | Wrong results | Reported double faults |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| off | 12,000 | 56,330 | 15,645 | **0** | 56 |
+| every 5,000 cycles | 12,000 | 58,241 | 35,843 | **0** | 46 |
+
+No core was given up, and all programs with a reported double fault still had the right result.
 
 Eight planted faults in the repair logic are all found by this test: no repair, no vote, a state register that is not
 kept three times, and a missing `x0`, `mepc`, `mcycleh`, `pc` or general register in the list of registers.
