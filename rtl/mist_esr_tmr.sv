@@ -139,6 +139,8 @@ module mist_esr_tmr
 
   // ---- bitwise majority voters (mask any single faulty core, per bit) ------
   `define MAJ3(a,b,c) (((a)&(b)) | ((a)&(c)) | ((b)&(c)))
+  wire [XLEN-1:0] v_i_addr, v_d_addr, v_d_wd, v_rpc, v_rin, v_rval;
+  wire [3:0] v_d_be; wire [4:0] v_rrd; wire v_i_en, v_d_re, v_d_we, v_rv, v_rwe;
   assign v_i_addr = `MAJ3(i_addr[0], i_addr[1], i_addr[2]);
   assign v_i_en   = `MAJ3(i_en[0], i_en[1], i_en[2]);
   assign v_d_addr = `MAJ3(d_addr[0], d_addr[1], d_addr[2]);

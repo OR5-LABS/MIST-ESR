@@ -75,6 +75,7 @@ module mist_es_soc
     .retire_valid(retire_valid), .retire_pc(retire_pc),
     .retire_instr(retire_instr), .retire_rd_we(retire_rd_we),
     .retire_rd(retire_rd), .retire_rd_val(retire_rd_val),
+    .wr_we(), .wr_rd(), .wr_val(),
     .dbg_haltreq(dbg_haltreq), .dbg_resumereq(dbg_resumereq), .dbg_halted(dbg_halted),
     .dbg_ar_valid(dbg_ar_valid), .dbg_ar_write(dbg_ar_write), .dbg_ar_csr(dbg_ar_csr),
     .dbg_ar_regno(dbg_ar_regno), .dbg_ar_wdata(dbg_ar_wdata),

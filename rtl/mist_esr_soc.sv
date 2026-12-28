@@ -53,6 +53,7 @@ module mist_esr_soc
     .irq_timer(1'b0), .irq_soft(1'b0), .irq_ext(1'b0), .mem_stall(1'b0),
     .retire_valid(rv0), .retire_pc(rpc0), .retire_instr(rin0),
     .retire_rd_we(rwe0), .retire_rd(rrd0), .retire_rd_val(rval0),
+    .wr_we(), .wr_rd(), .wr_val(),
     .dbg_haltreq(1'b0), .dbg_resumereq(1'b0), .dbg_halted(), .dbg_ar_valid(1'b0), .dbg_ar_write(1'b0), .dbg_ar_csr(1'b0),
     .dbg_ar_regno(12'd0), .dbg_ar_wdata(32'd0), .dbg_ar_rdata(), .dbg_ar_done()
   );
@@ -63,6 +64,7 @@ module mist_esr_soc
     .irq_timer(1'b0), .irq_soft(1'b0), .irq_ext(1'b0), .mem_stall(1'b0),
     .retire_valid(rv1), .retire_pc(rpc1), .retire_instr(rin1),
     .retire_rd_we(rwe1), .retire_rd(rrd1), .retire_rd_val(rval1),
+    .wr_we(), .wr_rd(), .wr_val(),
     .dbg_haltreq(1'b0), .dbg_resumereq(1'b0), .dbg_halted(), .dbg_ar_valid(1'b0), .dbg_ar_write(1'b0), .dbg_ar_csr(1'b0),
     .dbg_ar_regno(12'd0), .dbg_ar_wdata(32'd0), .dbg_ar_rdata(), .dbg_ar_done()
   );
