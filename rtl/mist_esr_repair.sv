@@ -14,6 +14,7 @@
 // that have not become visible yet, as long as no bit is wrong in two cores.
 // A core that needs a fourth repair without 1024 good cycles in between is
 // marked in core_failed and stays outvoted; the other two are then compared.
+// If all three disagree, that is reported as uncorrectable, and a repair is tried.
 //
 // The voter masks a fault at once. The comparison is pipelined for speed: a
 // fault is reported, and its repair starts, two cycles later.
@@ -158,7 +159,12 @@ module mist_esr_repair #(parameter int VW = 1) (
       IDLE: begin
         n.cnt = s.cnt + 10'd1;
         if (&s.cnt) n.strikes = 2'd0;
-        if (fault_corrected && (outlier & s.failed) == 3'b000) begin
+        // All three differ (two upsets at once): reported, and repaired bit by bit, which is right as long
+        // as no bit is wrong in two cores. Nobody is reset then (bad = 0).
+        if (none_eq && s.failed == 3'b000 && !(s.bad == 3'b000 && s.strikes == 2'd3)) begin
+          n.strikes = (s.bad == 3'b000) ? s.strikes + 2'd1 : 2'd1;
+          n.bad = 3'b000; n.cnt = '0; n.st = HALT;
+        end else if (fault_corrected && (outlier & s.failed) == 3'b000) begin
           n.bad = outlier; n.cnt = '0;
           if (outlier == s.bad && s.strikes == 2'd3) n.failed = s.failed | outlier;
           else begin n.strikes = (outlier == s.bad) ? s.strikes + 2'd1 : 2'd1; n.st = HALT; end
@@ -167,6 +173,7 @@ module mist_esr_repair #(parameter int VW = 1) (
       HALT: begin
         n.cnt = s.cnt + 10'd1;
         if (&halted && !false_halt && !(|core_rst)) begin n.st = COPY; n.cnt = '0; end
+        else if (timeout && s.bad == 3'b000) n.st = RESUME;       // a core does not stop: go on without a repair
         else if (timeout && good_halted) begin
           if (s.strikes == 2'd3) begin n.failed = s.failed | s.bad; n.st = COPY; n.cnt = '0; end
           else n.strikes = s.strikes + 2'd1;
