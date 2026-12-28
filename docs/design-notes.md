@@ -2,57 +2,64 @@
 
 # MIST-ESR
 
-**Fault-tolerant lockstep SoC built from MIST-ES cores**. Part of the OR5 Labs OR5 core family.
+**Fault-tolerant SoCs built from MIST-ES cores**. Part of the OR5 Labs OR5 core family.
 
 [![CI](https://github.com/OR5-LABS/mist-esr/actions/workflows/ci.yml/badge.svg)](https://github.com/OR5-LABS/mist-esr/actions/workflows/ci.yml)
 
-> **Status: research prototype.** It builds and passes its own self-checking simulations (see [Test status](#test-status)). It has not been through architectural compliance testing, formal verification or silicon, and is not yet production-ready.
+> **Status: research prototype.** Test methods and results are in [tests.md](../tests.md). No safety certification has been attempted, and there is no silicon.
 
 ## Purpose
 
-The family's safety core: redundant MIST-ES cores detect (dual lockstep) or mask (triple modular redundancy) a fault in one core.
+The family's safety core: redundant MIST-ES cores detect (dual lockstep) or mask and repair (triple modular redundancy) a fault in one core.
 
 | | |
 |---|---|
-| ISA | RV32IMC (MIST-ES) |
+| ISA | RV32IMAC, Zicsr, Zifencei, Zicntr, Machine mode |
 | Specialty | Lockstep and TMR for safety-critical use. |
 | License | MIT |
 
 ## Microarchitecture
 
-- Dual-core lockstep SoC: two identical cores run the same stream; a cycle-by-cycle comparator raises `lockstep_err` and a sticky `fault`.
-- Only core 0 drives memory; core 1 is the checker.
-- TMR SoC variant: fault injection into one core is masked and the program still passes.
+**Core.** `shared/mist_es/rtl/mist_es_core.sv` is the MIST-ES core with atomics. It runs one instruction at a time:
+a fetch cycle and an execute cycle, more for loads, multiply, divide and atomics. The memories are read synchronously.
+LR and SC take 4 and 3 cycles, the other atomics 6. `mcycle` stops while the core is halted.
+
+**Dual lockstep.** Two cores run the same stream. Core 0 drives the memory. Requests, addresses, data and retired
+instructions are compared in every cycle; a difference raises `lockstep_err` in that cycle and sets `fault`.
+The cores are not stopped: reacting to `fault` is up to the system.
+
+**Triple modular redundancy** (`rtl/mist_esr_tmr.sv`). All outputs of three cores go through a 2-of-3 vote, in the same
+cycle. The comparison behind it has two register stages, so that it does not limit the clock; a fault is masked at
+once, and reported two cycles later.
+
+**Repair** (`rtl/mist_esr_repair.sv`). The core that disagreed would stay out of step, and a second fault would
+then have no majority. The repair logic uses the debug port of the cores: it halts all three at an instruction
+boundary, reads each register from the three cores, votes, and writes the result to all of them, 4 cycles for each of
+45 registers. The cores then continue together. A core that does not halt is reset first. A core that needs a fourth
+repair without 1,024 good cycles in between is given up (`core_failed`).
+
+- The state of the repair logic and the copied value are kept three times and voted. Each core has its own control
+  registers, so an upset there affects one core.
+- `x0` is a real word of the register file memory. The repair writes it, with zero.
+- Synthesis must not merge the copies: they are marked `dont_touch`.
 
 ## Build and test
 
-Requirements: Icarus Verilog 12, Python 3 (with `numpy` for the FPU vectors), and a RISC-V GCC. Scripts look for `riscv-none-elf-gcc` on `PATH`, or in the directory given by `RISCV_TC`. On Ubuntu, `gcc-riscv64-unknown-elf` works once aliased to the `riscv-none-elf-` prefix (see `.github/workflows/ci.yml`).
-
-```bash
-./run_tests.sh             # run every test and compare with tests/expected.txt
-./run_tests.sh --baseline  # re-record the baseline after an intended change
-```
-
-`run_tests.sh` compares each script's exit code and PASS/FAIL verdict counts with the recorded baseline, because most testbenches end with `$finish` and exit 0 even on failure. Some tests include deliberate negative controls, so a baseline can contain expected FAIL lines.
-
-## Test status
-
-Recorded in an Ubuntu 24.04 container (Icarus Verilog 12, GCC 13.2 for RISC-V) on 19 September 2026.
-
-| Script | Exit | PASS lines | FAIL lines | Result |
-|---|---|---|---|---|
-| `build.sh` | 0 | 6 | 1 | Pass (baseline) |
+See the [README](../README.md#build--test) for the tools and commands. `run_tests.sh` compares the exit code and the
+number of PASS and FAIL lines of every script with `tests/expected.txt`.
 
 ## Known limitations
 
-- Uses an OR5-era MIST-ES snapshot, not the current [OR5-LABS/mist_es](https://github.com/OR5-LABS/mist_es).
-- No safety certification (ISO 26262, DO-254) has been attempted.
-- riscv-arch-test v2.7.4 results are in `tests.md` (run `./build.sh arch`). No riscv-formal proofs, coverage data or ASIC results are published yet.
+- A wrong bit stays unnoticed until it changes an output. A second upset in the same bit of another core before that
+  cannot be corrected. There is no periodic scrubbing.
+- During the few cycles until the cores have halted, a second fault is reported as uncorrectable.
+- Voter, comparison, clock, reset and memories exist once; the memories have no error correction.
+- Machine mode only: the repair cannot restore User mode and PMP state (`SECURE=1`).
+- Inputs of the TMR core must be synchronous to its clock, or the cores see a change in different cycles.
 
 ## Vendored dependencies
 
-- MIST-ES RTL (OR5-era snapshot) is vendored in `shared/mist_es/rtl/`.
-- Stateless datapath leaf cells from the OR5-era Three-SIPP-ESR (ALU, multiply/divide, register file, immediate generator and related packages) are vendored in `shared/three_sipp_esr/rtl/`. They are an older snapshot and are **not** kept in sync with [OR5-LABS/three_sipp_esr](https://github.com/OR5-LABS/three_sipp_esr).
+- `shared/mist_es/rtl/` holds the MIST-ES core of [MIST-ES](https://github.com/OR5-LABS/MIST-ES), commit `e3702c9`, with atomics added.
 
 ## The OR5 family
 

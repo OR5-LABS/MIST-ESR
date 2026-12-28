@@ -23,15 +23,15 @@ A fault-tolerant **RV32IMAC** core: two copies in lockstep detect a fault, three
 
 | | |
 | :--- | :--- |
-| **ISA** | `RV32IMACB_Zicsr_Zifencei_Zicntr` with `Zbc`, `Zcb`, `Zicond`, `Zkne` |
+| **ISA** | `RV32IMAC_Zicsr_Zifencei_Zicntr` |
 | **Microarchitecture** | Area-optimized multi-cycle FSM (`FETCH` → `EXEC` → `LOAD/MD` → `FETCH`), deterministic |
 | **Safety Redundancy** | Dual-Core Lockstep (DCLS) detection & Triple Modular Redundancy (TMR) masking |
 | **DCLS Comparator** | Comparison of fetch address, memory request and retired instruction in every cycle |
 | **Fault Reaction (DCLS)** | `lockstep_err` in the same cycle and a sticky `fault` bit; the SoC reports and does not stop the cores |
 | **TMR Voting** | 2-of-3 bitwise majority voter on all outputs |
-| **TMR Repair** | All registers are voted and rewritten in the three cores, about 100 to 150 clock cycles for each repair |
+| **TMR Repair** | All registers are voted and rewritten in the three cores, about 200 clock cycles for each repair |
 | **Privilege Modes** | Machine (M) |
-| **Bus Interfaces** | Separate instruction and data ports, read data in the same cycle, wait input (`mist_esr_tmr`) |
+| **Bus Interfaces** | Separate synchronous instruction and data ports with a wait input (`mist_esr_tmr`) |
 | **Debug** | RISC-V External Debug via JTAG (debug spec 0.13.2, DTM + DM) |
 | **Target FPGA** | Digilent Arty A7-100T |
 
@@ -83,12 +83,11 @@ Set `RISCV_TC=/path/to/toolchain/bin` to point at a non-`PATH` toolchain.
 The comparator samples signals continuously every rising clock edge:
 
 ```verilog
-lockstep_err = !rst && (
-    (i_addr0 != i_addr1) || (d_addr0 != d_addr1) || (d_re0 != d_re1) ||
-    (d_we0   != d_we1)   || (d_be0   != d_be1)   || (d_wdata0 != d_wdata1) ||
-    (rv0     != rv1)     || (rpc0    != rpc1)    || (rin0     != rin1) ||
-    (rwe0    != rwe1)    || (rrd0    != rrd1)    || (rval0    != rval1)
-);
+wire req0 = d_re0 | d_we0;
+assign lockstep_err = !rst && (
+    (i_en0 != i_en1) || (d_re0 != d_re1) || (d_we0 != d_we1) || (rv0 != rv1) ||
+    (i_en0 && i_addr0 != i_addr1) || (req0 && (d_addr0 != d_addr1 || d_be0 != d_be1)) || (d_we0 && d_wdata0 != d_wdata1) ||
+    (rv0 && (rpc0 != rpc1 || rin0 != rin1 || rwe0 != rwe1)) || (rv0 && rwe0 && (rrd0 != rrd1 || rval0 != rval1)));
 ```
 
 ### Triple Modular Redundancy (TMR): vote and repair
@@ -108,7 +107,7 @@ repairs it at once:
 
 | Signal | Meaning |
 | :--- | :--- |
-| `fault_corrected`, `fault_core` | A core disagreed and was outvoted; which one |
+| `fault_corrected`, `fault_core` | A core disagreed and was outvoted; which one (two cycles later) |
 | `repairing` | The cores are stopped for a repair |
 | `core_failed` | A core needed a fourth repair without 1,024 good cycles in between: it stays outvoted, the other two are compared |
 | `uncorrectable`, `fault_unc` | No majority (pulse, sticky) |
@@ -121,7 +120,7 @@ Limits:
   register bit of another core cannot be corrected. There is no periodic scrubbing.
 - The voter, the comparators, the clock, the reset and the memories are single; the memories have no error correction.
 - The cores are built with `SECURE=0` (Machine mode only). User mode and PMP state cannot be restored by a repair.
-- The registers are stopped for each repair, so the reaction to an interrupt can be that much later.
+- The cores stand still for about 200 cycles in each repair, so an interrupt can be served that much later.
 - No safety certification (ISO 26262, IEC 61508, DO-254) has been done.
 
 ### Memory Map
@@ -146,9 +145,10 @@ MIST-ESR/
 │   ├── mist_esr_repair.sv      repair controller
 │   ├── mist_esr_tmr_soc.sv     the TMR core with memories
 │   └── mist_esr_isa_soc.sv     lockstep SoC used for ISA evaluation
-├── shared/                     MIST-ES core and shared leaf cells (ALU, CSR, MulDiv, ImmGen, RVC, PMP)
+├── shared/                     MIST-ES core with atomics, and its cells
 ├── tb/                         testbenches (lockstep + SEU injection, TMR voting, ISA driver)
 ├── tests/                      expected results, random upset test (seu/)
+├── fpga/                       benchmark SoC for the Arty A7-100T
 ├── verif/                      architecture tests and comparison with Spike on the TMR core
 ├── programs/                   assembly test builders
 ├── sw/                         firmware, binary-to-hex utilities, linker script
