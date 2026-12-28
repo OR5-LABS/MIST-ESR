@@ -37,7 +37,7 @@ module tb_mist_esr_tmr;
     // inject a permanent fault into core2's PC mid-run (stays diverged)
     if (inject && cycle==60) begin
       $display("[TB] Injecting permanent fault into core2 PC at cycle %0d", cycle);
-      force dut.u_core2.pc = 32'hDEAD_BEEF;
+      force dut.u_tmr.u_core2.pc = 32'hDEAD_BEEF;
     end
     if (fault_corrected) saw_corrected = 1;
     if (fault_core[2])   saw_core2 = 1;

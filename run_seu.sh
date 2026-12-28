@@ -9,7 +9,7 @@ CC=; for c in "${RISCV_TC:+$RISCV_TC/}riscv-none-elf-gcc" "${RISCV_TC:+$RISCV_TC
 mkdir -p $O; "$CC" -march=rv32ima_zicsr -mabi=ilp32 -nostdlib -Wl,-Ttext=0 -Wl,--no-relax -o $O/work.elf tests/seu/work.S
 "${CC%gcc}objcopy" -O binary -j .text $O/work.elf $O/work.bin; python3 sw/bin2hex.py $O/work.bin $O/work.hex
 L=; for m in pkg alu regfile muldiv csr rvc immgen branch decode pmp; do L="$L $G/three_sipp_esr_$m.sv"; done
-L="$L $K/mist_es_core.sv rtl/mist_esr_repair.sv rtl/mist_esr_tmr_soc.sv"
+L="$L $K/mist_es_core.sv rtl/mist_esr_repair.sv rtl/mist_esr_tmr.sv rtl/mist_esr_tmr_soc.sv"
 ${VERILATOR:-verilator} --cc --public-flat-rw --noassert -O3 -Wno-fatal -Wno-lint -I$G -I$K -Irtl --top mist_esr_tmr_soc --Mdir $O/obj $L > $O/verilator.log 2>&1 || { tail -20 $O/verilator.log; exit 1; }
 python3 tests/seu/gen_targets.py $O/obj $L
 ${VERILATOR:-verilator} --cc --exe --build -j "$J" --public-flat-rw --noassert -O3 -CFLAGS "-O2 -std=c++17" -Wno-fatal -Wno-lint -I$G -I$K -Irtl --top mist_esr_tmr_soc --Mdir $O/obj $L "$PWD/tests/seu/seu.cpp" -o seu > $O/build.log 2>&1 || { grep -m10 error $O/build.log; exit 1; }

@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
-"""List every register bit of the TMR SoC for the upset test.
+"""List every register bit of the three TMR cores and the repair controller for the upset test.
 
 gen_targets.py <Verilator directory> <RTL files...>: names assigned with `<=` in the RTL are
 looked up in the public Verilator model; writes targets.h into the Verilator directory."""
 import re, sys
+import glob, os
 d, files = sys.argv[1], sys.argv[2:]
+root = os.path.basename(glob.glob(d + '/V*___024root.h')[0])[1:-len('___024root.h')]
 regs = set()
 for f in files:
     t = re.sub(r'//.*', '', open(f).read())
     regs |= set(re.findall(r'(?:^|[;:)]|\bbegin\b|\belse\b)\s*([A-Za-z_]\w*)\s*(?:\[[^;=<]*?\]\s*)*<=(?!=)', t, re.M))
-hdr = open(d + '/Vmist_esr_tmr_soc___024root.h').read()
+hdr = open(d + f'/V{root}___024root.h').read()
 out, seen = [], set()
 W = {'CData': 8, 'SData': 16, 'IData': 32, 'QData': 64}
-for m in re.finditer(r'(?:VlUnpacked<(\w+)/\*(\d+):0\*/, (\d+)>|(CData|SData|IData|QData)/\*(\d+):0\*/|VlWide<(\d+)>/\*(\d+):0\*/)\s+(mist_esr_tmr_soc__DOT__(\w+?))\s*;', hdr):
-    path = m[9]; inst = re.match(r'u_(core[012]|repair)__DOT__', path)
+for m in re.finditer(r'(?:VlUnpacked<(\w+)/\*(\d+):0\*/, (\d+)>|(CData|SData|IData|QData)/\*(\d+):0\*/|VlWide<(\d+)>/\*(\d+):0\*/)\s+(%s__DOT__(\w+?))\s*;' % root, hdr):
+    inst = re.search(r'(?:^|__DOT__)u_(core[012]|repair)__DOT__', m[9])
     if not inst: continue
+    path = m[9][inst.start():].removeprefix('__DOT__')
     leaf = path.split('__DOT__')[-1]
     if leaf in ('pmpcfg_r', 'pmpaddr_r', 'mseccfg', 'cfie', 'mhpmcounter', 'mhpmevent'): continue   # constant 0 with SECURE=0
     if leaf not in regs or leaf.startswith('__V'): continue
@@ -26,5 +29,5 @@ for m in re.finditer(r'(?:VlUnpacked<(\w+)/\*(\d+):0\*/, (\d+)>|(CData|SData|IDa
     elif n: out.append(f'  {{{who}, "{path}", {bits*n}, [](R&r,int b){{ r.{m[8]}[b/{bits}] ^= 1ull<<(b%{bits}); }}, [](R&r,int b)->int{{ return r.{m[8]}[b/{bits}]>>(b%{bits})&1; }}}},')
     else: out.append(f'  {{{who}, "{path}", {bits}, [](R&r,int b){{ r.{m[8]} ^= 1ull<<b; }}, [](R&r,int b)->int{{ return r.{m[8]}>>b&1; }}}},')
     seen.add(leaf)
-open(d + '/targets.h', 'w').write('typedef Vmist_esr_tmr_soc___024root R;\nstruct Target { int who; const char *name; int bits; void (*flip)(R&,int); int (*get)(R&,int); };\nstatic const Target targets[] = {\n' + '\n'.join(out) + '\n};\n')
+open(d + '/targets.h', 'w').write(f'typedef V{root}___024root R;\nstruct Target {{ int who; const char *name; int bits; void (*flip)(R&,int); int (*get)(R&,int); }};\nstatic const Target targets[] = {{\n' + '\n'.join(out) + '\n};\n')
 print(len(out), 'registers; names not found in the model:', ' '.join(sorted(regs - seen)))
