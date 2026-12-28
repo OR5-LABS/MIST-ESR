@@ -45,17 +45,12 @@ module arty_soc #(
   wire tx_busy;
   logic [31:0] cycles;
   for (genvar k = 0; k < 3; k++) begin : g_mem
-    (* ram_style = "block" *) logic [31:0] imem [0:IMEM_WORDS-1];
-    (* ram_style = "block" *) logic [31:0] dram [0:DRAM_WORDS-1];
     logic [31:0] imem_q, dram_q;
     logic [3:0]  sel_q;                     // region of the read in progress
-    initial $readmemh(MEMFILE, imem);
-    always_ff @(posedge clk) if (imem_en[k]) imem_rdata[k] <= imem[imem_addr[k][IAW+1:2]];
-    always_ff @(posedge clk) if (rd_en[k])   imem_q <= imem[rd_addr[k][IAW+1:2]];
-    always_ff @(posedge clk) if (rd_en[k])   dram_q <= dram[rd_addr[k][DAW+1:2]];
-    always_ff @(posedge clk)
-      for (int i = 0; i < 4; i++)
-        if (dmem_we && dmem_addr[31] && dmem_be[i]) dram[dmem_addr[DAW+1:2]][8*i +: 8] <= dmem_wdata[8*i +: 8];
+    arty_mem #(.IAW(IAW), .DAW(DAW), .MEMFILE(MEMFILE)) u_mem (
+      .clk, .fetch_en(imem_en[k]), .fetch_idx(imem_addr[k][IAW+1:2]), .fetch_data(imem_rdata[k]),
+      .rd_en(rd_en[k]), .rd_iidx(rd_addr[k][IAW+1:2]), .rd_didx(rd_addr[k][DAW+1:2]), .imem_q, .dram_q,
+      .we(dmem_be & {4{dmem_we && dmem_addr[31]}}), .w_didx(dmem_addr[DAW+1:2]), .wdata(dmem_wdata));
     always_ff @(posedge clk) if (rd_en[k])   sel_q <= rd_addr[k][31:28];
     assign dmem_rdata[k] = sel_q[3] ? dram_q :
                            sel_q[0] ? {31'd0, tx_busy} :
@@ -92,4 +87,22 @@ module arty_soc #(
 `ifdef VERILATOR
   always @(posedge clk) if (!rst && tx_write && !tx_busy) $write("%c", dmem_wdata[7:0]);
 `endif
+endmodule
+
+// The memories of one core: program (fetch port and data port) and data. The hierarchy is kept: the program copies
+// have the same contents, and Vivado would exchange their ports between the cores.
+(* keep_hierarchy = "yes" *)
+module arty_mem #(parameter int IAW = 14, DAW = 13, parameter MEMFILE = "firmware.mem") (
+  input  wire            clk,
+  input  wire            fetch_en, input wire [IAW-1:0] fetch_idx, output logic [31:0] fetch_data,
+  input  wire            rd_en, input wire [IAW-1:0] rd_iidx, input wire [DAW-1:0] rd_didx, output logic [31:0] imem_q, dram_q,
+  input  wire [3:0]      we, input wire [DAW-1:0] w_didx, input wire [31:0] wdata
+);
+  (* ram_style = "block" *) logic [31:0] imem [0:2**IAW-1];
+  (* ram_style = "block" *) logic [31:0] dram [0:2**DAW-1];
+  initial $readmemh(MEMFILE, imem);
+  always_ff @(posedge clk) if (fetch_en) fetch_data <= imem[fetch_idx];
+  always_ff @(posedge clk) if (rd_en)    imem_q     <= imem[rd_iidx];
+  always_ff @(posedge clk) if (rd_en)    dram_q     <= dram[rd_didx];
+  always_ff @(posedge clk) for (int i = 0; i < 4; i++) if (we[i]) dram[w_didx][8*i +: 8] <= wdata[8*i +: 8];
 endmodule

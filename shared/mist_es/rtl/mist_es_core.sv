@@ -438,11 +438,13 @@ module mist_es_core
 
   // ---- atomics: reservation (word address), result, new value --------------
   logic            resv_valid;
+  logic            sc_q;                    // is_sc from a register: the result path has no time for the decoder
   logic [XLEN-1:2] resv_addr;
   logic [31:0]     amo_new;
   wire             sc_ok = resv_valid && (resv_addr == ea_q[XLEN-1:2]);
   wire             amo_lts = ($signed(ld_w0) < $signed(rdata2)), amo_ltu = (ld_w0 < rdata2);
   wire             amo_we  = AMO && ((state==S_AMO1 && is_sc && sc_ok) || state==S_AMO4);
+  always_ff @(posedge clk) sc_q <= is_sc;
   always_ff @(posedge clk)
     case (instr[31:27])
       5'b00001: amo_new <= rdata2;                           // SWAP
@@ -495,7 +497,7 @@ module mist_es_core
   always_comb begin
     unique case (d_wb_sel)
       WB_CSR : wb_value = csr_rdata;
-      WB_MD  : wb_value = is_sc ? {31'd0, !sc_ok} : d_is_amo ? ld_w0 : md_result;
+      WB_MD  : wb_value = !(AMO && state[4]) ? md_result : sc_q ? {31'd0, !sc_ok} : ld_w0;
       WB_MEM : wb_value = load_data;
       default: wb_value = alu_y;
     endcase
