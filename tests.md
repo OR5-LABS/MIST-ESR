@@ -49,7 +49,7 @@ kept three times, and a missing `x0`, `mepc`, `mcycleh`, `pc` or general registe
 
 Two upsets that are hidden in different cores at the same time can exceed the design. In the comparison with Spike,
 97 of 3,000 programs ended with a reported double fault. In an earlier round, 1 program of 27.6 million compared
-instructions with 54,251 upsets took a wrong branch without a report, and in a later one 2 of 1,000 programs had a wrong
+instructions with 54,251 upsets took a wrong branch without a report, and in a later one 3 of 2,000 programs had a wrong
 value without a report: two cores had the same wrong bit, or made the same wrong decision, and outvoted the third. The rate of upsets in these tests is far above that of any real environment.
 
 ## 4. RISC-V architecture tests
