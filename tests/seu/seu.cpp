@@ -2,7 +2,7 @@
 // controller). Reference = the same program without upsets. Checked: the voted retirements (pc, instruction,
 // result) and the tohost value are the same; a repair leaves every restored register equal in the three cores.
 // Two upsets that are hidden at the same time can exceed the design: such a run must be reported
-// (uncorrectable, or a core given up), and at most 2 % of the runs may end like this.
+// (uncorrectable), and at most 2 % of the runs may end like this. No core may be given up.
 // seu <hex> <first seed> <runs> <minimum gap> <maximum gap> [quiet cycles at the end]
 #include "Vmist_esr_tmr_soc.h"
 #include "Vmist_esr_tmr_soc___024root.h"
@@ -67,5 +67,6 @@ int main(int, char **a) {
   printf("wrong or unfinished %d (%d of them not reported), uncorrectable %d, core given up %d, registers still unequal at the end %d\n", lost, silent, unc, giveup, uneq);
   for (auto &k : left) printf("   left over: %s %d\n", k.first.c_str(), k.second);
   // Two hidden upsets at once exceed the design: they have to be reported, and to be rare.
-  bool fail = silent || ret || lost > unc + giveup || unc + giveup > (n >= 100 ? n / 50 : 2);
+  // At this rate of upsets a core is never given up.
+  bool fail = silent || ret || giveup || lost > unc || unc > (n >= 100 ? n / 50 : 2);
   puts(fail ? "UPSET TEST FAIL" : "UPSET TEST PASS"); return fail; }

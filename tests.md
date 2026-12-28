@@ -38,7 +38,7 @@ loads and stores of every size, multiply, divide, atomics, LR/SC, compressed cod
 
 - retire the same instructions with the same results as without upsets;
 - leave every restored register equal in the three cores after each repair;
-- report a double fault if there was one, in at most 2 % of the runs.
+- report a double fault if there was one, in at most 2 % of the runs, and never give up a core.
 
 | Periodic repair | Runs | Upsets | Repairs | Wrong results | Reported double faults |
 | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -47,8 +47,9 @@ loads and stores of every size, multiply, divide, atomics, LR/SC, compressed cod
 
 No core was given up, and all programs with a reported double fault still had the right result.
 
-Eight planted faults in the repair logic are all found by this test: no repair, no vote, a state register that is not
-kept three times, and a missing `x0`, `mepc`, `mcycleh`, `pc` or general register in the list of registers.
+Eight planted faults in the repair logic are all found by this test: no repair, no vote, and a missing `x0`, `mepc`,
+`mcycleh`, `pc` or general register in the list of registers with 200 runs each; a state register that is not kept
+three times is rarely hit and needed 3,000 runs.
 
 ### What the redundancy cannot do
 
