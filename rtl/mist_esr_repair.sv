@@ -1,12 +1,13 @@
 // ============================================================================
-// mist_esr_repair.sv — brings an outvoted core of the TMR SoC back in step.
+// mist_esr_repair.sv — compares the three TMR cores and brings an outvoted core
+// back in step.
 //
 //   IDLE   the three cores run and are compared every cycle
 //   HALT   a core disagreed: all three stop at their next instruction boundary.
 //          A core that does not stop within 128 cycles, or was halted by the
 //          upset itself, is reset and tried again.
-//   COPY   every register is read from the three cores, voted (in the SoC) and
-//          written back to all of them in the same cycle, one every 2 cycles
+//   COPY   every register is read from the three cores, voted and written back
+//          to all of them, one every 4 cycles. mcycle stands still meanwhile.
 //   RESUME all three continue together at the voted pc
 //
 // Program memory and data memory are not touched. A repair also corrects upsets
@@ -14,32 +15,48 @@
 // A core that needs a fourth repair without 1024 good cycles in between is
 // marked in core_failed and stays outvoted; the other two are then compared.
 //
-// All state is kept three times and voted, so an upset in here is masked too.
-// Only for cores with SECURE=0: privilege level, PMP locks and the shadow stack
-// cannot be restored through the register port.
+// The voter masks a fault at once. The comparison is pipelined for speed: a
+// fault is reported, and its repair starts, two cycles later.
+// The state and the copied value are kept three times and voted; every core has
+// control signals from registers of its own. So an upset in here is masked, or
+// reaches one core only, which is then repaired.
+// Only for cores with SECURE=0: privilege level and PMP locks cannot be restored
+// through the register port.
 // ============================================================================
-module mist_esr_repair (
-  input  logic        clk,
-  input  logic        rst,
-  input  logic        eq01, eq02, eq12,     // outputs of two cores are equal
-  input  logic [2:0]  halted,
-  // to the cores
-  output logic        halt,
-  output logic        resume,
-  output logic [2:0]  core_rst,
-  output logic        ar_valid,             // write the voted register back
-  output logic        ar_csr,
-  output logic [11:0] ar_regno,
+module mist_esr_repair #(parameter int VW = 1) (
+  input  logic            clk,
+  input  logic            rst,
+  input  logic [VW-1:0]   o0, o1, o2,       // outputs of the cores
+  input  logic [2:0]      halted,
+  // register port of core k = element k
+  output logic [2:0]      halt,
+  output logic [2:0]      resume,
+  output logic [2:0]      core_rst,
+  output logic [2:0]      ar_valid,
+  output logic [2:0]      ar_write,
+  output logic [2:0]      ar_csr,
+  output logic [2:0][11:0] ar_regno,
+  output logic [31:0]     ar_wdata,
+  input  logic [2:0][31:0] ar_rdata,
   // reports
-  output logic        fault_corrected,
-  output logic [2:0]  fault_core,
-  output logic        uncorrectable,
-  output logic        fault_unc,
-  output logic        repairing,
-  output logic [2:0]  core_failed
+  output logic            fault_corrected,
+  output logic [2:0]      fault_core,
+  output logic            uncorrectable,
+  output logic            fault_unc,
+  output logic            repairing,
+  output logic [2:0]      core_failed
 );
   localparam logic [1:0] IDLE = 2'd0, HALT = 2'd1, COPY = 2'd2, RESUME = 2'd3;
   localparam logic [5:0] LAST = 6'd44;
+
+  // ---- comparison: outputs registered, then equality registered -------------
+  (* dont_touch = "true" *) logic [VW-1:0] q0, q1, q2;
+  logic eq01, eq02, eq12;
+  always_ff @(posedge clk) begin
+    q0 <= o0; q1 <= o1; q2 <= o2;
+    if (rst) begin eq01 <= 1'b1; eq02 <= 1'b1; eq12 <= 1'b1; end
+    else     begin eq01 <= (q0 == q1); eq02 <= (q0 == q2); eq12 <= (q1 == q2); end
+  end
 
   typedef struct packed {
     logic [1:0] st;
@@ -67,43 +84,69 @@ module mist_esr_repair (
   wire       good_differ = (out_of_use[0] && !eq12) || (out_of_use[1] && !eq02) || (out_of_use[2] && !eq01);
 
   assign repairing       = (s.st != IDLE);
-  assign fault_corrected = !rst && !repairing && !all_eq && !none_eq && !good_differ;
-  assign fault_core      = (rst || repairing) ? 3'b000 : outlier;
-  assign uncorrectable   = !rst && (good_differ || (!repairing && none_eq));
+  assign fault_corrected = !repairing && !all_eq && !none_eq && !good_differ;
+  assign fault_core      = repairing ? 3'b000 : outlier;
+  assign uncorrectable   = good_differ || (!repairing && none_eq);
   assign fault_unc       = s.unc;
   assign core_failed     = s.failed;
 
-  wire       good_halted = &(halted | s.bad);
-  wire       timeout     = (s.st == HALT) && (&s.cnt[6:0]);
-  assign halt     = (s.st == HALT) || (s.st == COPY);
-  assign resume   = (s.st == RESUME);
+  wire good_halted = &(halted | s.bad);
+  wire timeout     = (s.st == HALT) && (&s.cnt[6:0]);
   // A core that is already halted when the request starts got there by the upset: it is not in debug
   // mode and would ignore the register writes.
-  wire       false_halt  = (s.st == HALT) && (s.cnt == '0) && |(halted & s.bad);
-  assign core_rst = (timeout || false_halt) ? s.bad : 3'b000;
-  assign ar_valid = (s.st == COPY) && !s.cnt[0];
+  wire false_halt  = (s.st == HALT) && (s.cnt == '0) && |(halted & s.bad);
 
-  // ---- register list: x1..x31, then the CSRs -------------------------------
-  wire [5:0] idx = s.cnt[6:1];
-  assign ar_csr = idx[5];
+  // ---- register list: x0..x31, then the CSRs -------------------------------
+  wire [5:0] idx = s.cnt[7:2];
+  wire [1:0] ph  = s.cnt[1:0];               // 1: read, 3: write
+  logic [11:0] regno;
   always_comb begin
     case (idx)
-      6'd32:   ar_regno = 12'h300;   // mstatus
-      6'd33:   ar_regno = 12'h304;   // mie
-      6'd34:   ar_regno = 12'h305;   // mtvec
-      6'd35:   ar_regno = 12'h340;   // mscratch
-      6'd36:   ar_regno = 12'h341;   // mepc
-      6'd37:   ar_regno = 12'h342;   // mcause
-      6'd38:   ar_regno = 12'h343;   // mtval
-      6'd39:   ar_regno = 12'hB00;   // mcycle, mcycleh, minstret, minstreth
-      6'd40:   ar_regno = 12'hB80;
-      6'd41:   ar_regno = 12'hB02;
-      6'd42:   ar_regno = 12'hB82;
-      6'd43:   ar_regno = 12'h7B0;   // dcsr
-      6'd44:   ar_regno = 12'h7B1;   // dpc: where the program continues
-      default: ar_regno = {7'd0, idx[4:0]};
+      6'd32:   regno = 12'h300;   // mstatus
+      6'd33:   regno = 12'h304;   // mie
+      6'd34:   regno = 12'h305;   // mtvec
+      6'd35:   regno = 12'h340;   // mscratch
+      6'd36:   regno = 12'h341;   // mepc
+      6'd37:   regno = 12'h342;   // mcause
+      6'd38:   regno = 12'h343;   // mtval
+      6'd39:   regno = 12'hB00;   // mcycle, mcycleh, minstret, minstreth
+      6'd40:   regno = 12'hB80;
+      6'd41:   regno = 12'hB02;
+      6'd42:   regno = 12'hB82;
+      6'd43:   regno = 12'h7B0;   // dcsr
+      6'd44:   regno = 12'h7B1;   // dpc: where the program continues
+      default: regno = {7'd0, idx[4:0]};
     endcase
   end
+
+  // ---- control signals, one set of registers for each core -------------------
+  typedef struct packed { logic halt, resume, rst, valid, write, csr; logic [11:0] regno; } ctl_t;
+  (* dont_touch = "true" *) ctl_t c0, c1, c2;
+  ctl_t c;
+  assign c.halt   = (s.st == HALT) || (s.st == COPY);
+  assign c.resume = (s.st == RESUME);
+  assign c.rst    = 1'b0;
+  assign c.valid  = (s.st == COPY) && ph[0];
+  assign c.write  = (ph == 2'd3);
+  assign c.csr    = idx[5];
+  assign c.regno  = regno;
+  wire [2:0] rst_now = (timeout || false_halt) ? s.bad : 3'b000;
+  always_ff @(posedge clk)
+    if (rst) begin c0 <= '0; c1 <= '0; c2 <= '0; end
+    else begin c0 <= c; c1 <= c; c2 <= c; c0.rst <= rst_now[0]; c1.rst <= rst_now[1]; c2.rst <= rst_now[2]; end
+  assign halt     = {c2.halt, c1.halt, c0.halt};
+  assign resume   = {c2.resume, c1.resume, c0.resume};
+  assign core_rst = {c2.rst, c1.rst, c0.rst};
+  assign ar_valid = {c2.valid, c1.valid, c0.valid};
+  assign ar_write = {c2.write, c1.write, c0.write};
+  assign ar_csr   = {c2.csr, c1.csr, c0.csr};
+  assign ar_regno = {c2.regno, c1.regno, c0.regno};
+
+  // ---- voted register value ----------------------------------------------------
+  (* dont_touch = "true" *) logic [31:0] v0, v1, v2;
+  wire [31:0] rmaj = (ar_rdata[0] & ar_rdata[1]) | (ar_rdata[0] & ar_rdata[2]) | (ar_rdata[1] & ar_rdata[2]);
+  always_ff @(posedge clk) if (ph == 2'd2) begin v0 <= rmaj; v1 <= rmaj; v2 <= rmaj; end
+  assign ar_wdata = (v0 & v1) | (v0 & v2) | (v1 & v2);
 
   always_comb begin
     n = s;
@@ -120,7 +163,7 @@ module mist_esr_repair (
       end
       HALT: begin
         n.cnt = s.cnt + 10'd1;
-        if (&halted) begin n.st = COPY; n.cnt = '0; end
+        if (&halted && !false_halt && !(|core_rst)) begin n.st = COPY; n.cnt = '0; end
         else if (timeout && good_halted) begin
           if (s.strikes == 2'd3) begin n.failed = s.failed | s.bad; n.st = COPY; n.cnt = '0; end
           else n.strikes = s.strikes + 2'd1;
@@ -128,7 +171,7 @@ module mist_esr_repair (
       end
       COPY: begin
         n.cnt = s.cnt + 10'd1;
-        if (idx == LAST && s.cnt[0]) n.st = RESUME;
+        if (idx == LAST && ph == 2'd3) n.st = RESUME;
       end
       default: begin n.st = IDLE; n.cnt = '0; end
     endcase

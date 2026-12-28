@@ -7,7 +7,7 @@
 # Usage: ./build.sh [sim|clean]
 set -euo pipefail
 cd "$(dirname "$0")"
-G=shared/three_sipp_esr/rtl; K=shared/mist_es/rtl
+K=shared/mist_es/rtl; CELLS=""; for m in pkg alu branch csr decode immgen muldiv pmp regfile regfile_ecc rvc; do CELLS="$CELLS $K/mist_es_$m.sv"; done
 VERILATOR="${VERILATOR:-verilator}"
 PYTHON="${PYTHON:-$(command -v python3 || command -v python)}"
 
@@ -31,11 +31,9 @@ run() {
 
 "$PYTHON" programs/build_smoke.py
 
-if [ ! -x sim/Vtb_mist_esr ] || [ "$G/three_sipp_esr_pkg.sv" -nt sim/Vtb_mist_esr ] || [ "$K/mist_es_core.sv" -nt sim/Vtb_mist_esr ] || [ rtl/mist_esr_soc.sv -nt sim/Vtb_mist_esr ] || [ tb/tb_mist_esr.sv -nt sim/Vtb_mist_esr ]; then
-  "$VERILATOR" --binary --timing -Wno-fatal -I"$G" -I"$K" -Irtl \
-    "$G/three_sipp_esr_pkg.sv" "$G/three_sipp_esr_alu.sv" "$G/three_sipp_esr_regfile.sv" \
-    "$G/three_sipp_esr_muldiv.sv" "$G/three_sipp_esr_csr.sv" "$G/three_sipp_esr_rvc.sv" \
-    "$G/three_sipp_esr_immgen.sv" "$G/three_sipp_esr_branch.sv" "$G/three_sipp_esr_decode.sv" "$G/three_sipp_esr_pmp.sv" "$K/mist_es_core.sv" \
+if [ ! -x sim/Vtb_mist_esr ] || [ "$K/mist_es_pkg.sv" -nt sim/Vtb_mist_esr ] || [ "$K/mist_es_core.sv" -nt sim/Vtb_mist_esr ] || [ rtl/mist_esr_soc.sv -nt sim/Vtb_mist_esr ] || [ tb/tb_mist_esr.sv -nt sim/Vtb_mist_esr ]; then
+  "$VERILATOR" --binary --timing -Wno-fatal -I"$K" -Irtl \
+    $CELLS "$K/mist_es_core.sv" \
     rtl/mist_esr_soc.sv tb/tb_mist_esr.sv -o ../sim/Vtb_mist_esr > build/run-logs/build_lockstep.log 2>&1
 fi
 
@@ -49,11 +47,9 @@ run lockstep-inject "[TB] PASS — injected fault detected by the comparator" --
 
 # ---- TMR (triple-modular redundancy: fault CORRECTION) --------------------
 echo ""
-if [ ! -x sim/Vtb_mist_esr_tmr ] || [ "$G/three_sipp_esr_pkg.sv" -nt sim/Vtb_mist_esr_tmr ] || [ "$K/mist_es_core.sv" -nt sim/Vtb_mist_esr_tmr ] || [ rtl/mist_esr_tmr_soc.sv -nt sim/Vtb_mist_esr_tmr ] || [ rtl/mist_esr_repair.sv -nt sim/Vtb_mist_esr_tmr ] || [ rtl/mist_esr_tmr.sv -nt sim/Vtb_mist_esr_tmr ] || [ tb/tb_mist_esr_tmr.sv -nt sim/Vtb_mist_esr_tmr ]; then
-  "$VERILATOR" --binary --timing -Wno-fatal -I"$G" -I"$K" -Irtl \
-    "$G/three_sipp_esr_pkg.sv" "$G/three_sipp_esr_alu.sv" "$G/three_sipp_esr_regfile.sv" \
-    "$G/three_sipp_esr_muldiv.sv" "$G/three_sipp_esr_csr.sv" "$G/three_sipp_esr_rvc.sv" \
-    "$G/three_sipp_esr_immgen.sv" "$G/three_sipp_esr_branch.sv" "$G/three_sipp_esr_decode.sv" "$G/three_sipp_esr_pmp.sv" "$K/mist_es_core.sv" \
+if [ ! -x sim/Vtb_mist_esr_tmr ] || [ "$K/mist_es_pkg.sv" -nt sim/Vtb_mist_esr_tmr ] || [ "$K/mist_es_core.sv" -nt sim/Vtb_mist_esr_tmr ] || [ rtl/mist_esr_tmr_soc.sv -nt sim/Vtb_mist_esr_tmr ] || [ rtl/mist_esr_repair.sv -nt sim/Vtb_mist_esr_tmr ] || [ rtl/mist_esr_tmr.sv -nt sim/Vtb_mist_esr_tmr ] || [ tb/tb_mist_esr_tmr.sv -nt sim/Vtb_mist_esr_tmr ]; then
+  "$VERILATOR" --binary --timing -Wno-fatal -I"$K" -Irtl \
+    $CELLS "$K/mist_es_core.sv" \
     rtl/mist_esr_repair.sv rtl/mist_esr_tmr.sv rtl/mist_esr_tmr_soc.sv tb/tb_mist_esr_tmr.sv -o ../sim/Vtb_mist_esr_tmr > build/run-logs/build_tmr.log 2>&1
 fi
 

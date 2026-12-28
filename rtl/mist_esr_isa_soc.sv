@@ -9,10 +9,10 @@
 // expects (see third_party/compliance/env/link.ld). Reset vector = 0x8000_0000
 // and the tohost watch stays at 0x2000_0000.
 // ============================================================================
-`include "three_sipp_esr_pkg.sv"
+`include "mist_es_pkg.sv"
 
 module mist_esr_isa_soc
-  import three_sipp_esr_pkg::*;
+  import mist_es_pkg::*;
 #(
   parameter int unsigned RAM_WORDS = 16384,                 // 64 KB
   parameter logic [XLEN-1:0] BASE        = 32'h8000_0000,
@@ -37,28 +37,27 @@ module mist_esr_isa_soc
   logic [XLEN-1:0] d_addr1, d_wdata1;
   logic            d_re1, d_we1;  logic [3:0] d_be1;
 
+  logic            i_en0, i_en1;
   logic            rv0, rv1, rwe0, rwe1;
   logic [XLEN-1:0] rpc0, rpc1, rin0, rin1, rval0, rval1;
   logic [4:0]      rrd0, rrd1;
 
-  mist_es_core #(.RESET_PC(BASE)) u_core0 (
-    .clk(clk), .rst(rst), .imem_addr(i_addr0), .imem_rdata(imem_rdata),
+  (* dont_touch = "true" *) mist_es_core #(.RESET_PC(BASE)) u_core0 (
+    .clk(clk), .rst(rst), .imem_addr(i_addr0), .imem_en(i_en0), .imem_rdata(imem_rdata),
     .dmem_addr(d_addr0), .dmem_re(d_re0), .dmem_we(d_we0), .dmem_be(d_be0),
     .dmem_wdata(d_wdata0), .dmem_rdata(dmem_rdata),
     .irq_timer(1'b0), .irq_soft(1'b0), .irq_ext(1'b0), .mem_stall(1'b0),
-    .mem_req(),
     .retire_valid(rv0), .retire_pc(rpc0), .retire_instr(rin0),
     .retire_rd_we(rwe0), .retire_rd(rrd0), .retire_rd_val(rval0),
     .dbg_haltreq(1'b0), .dbg_resumereq(1'b0), .dbg_halted(),
     .dbg_ar_valid(1'b0), .dbg_ar_write(1'b0), .dbg_ar_csr(1'b0),
     .dbg_ar_regno(12'd0), .dbg_ar_wdata(32'd0), .dbg_ar_rdata(), .dbg_ar_done()
   );
-  mist_es_core #(.RESET_PC(BASE)) u_core1 (
-    .clk(clk), .rst(rst), .imem_addr(i_addr1), .imem_rdata(imem_rdata),
+  (* dont_touch = "true" *) mist_es_core #(.RESET_PC(BASE)) u_core1 (
+    .clk(clk), .rst(rst), .imem_addr(i_addr1), .imem_en(i_en1), .imem_rdata(imem_rdata),
     .dmem_addr(d_addr1), .dmem_re(d_re1), .dmem_we(d_we1), .dmem_be(d_be1),
     .dmem_wdata(d_wdata1), .dmem_rdata(dmem_rdata),
     .irq_timer(1'b0), .irq_soft(1'b0), .irq_ext(1'b0), .mem_stall(1'b0),
-    .mem_req(),
     .retire_valid(rv1), .retire_pc(rpc1), .retire_instr(rin1),
     .retire_rd_we(rwe1), .retire_rd(rrd1), .retire_rd_val(rval1),
     .dbg_haltreq(1'b0), .dbg_resumereq(1'b0), .dbg_halted(),
@@ -67,11 +66,12 @@ module mist_esr_isa_soc
   );
 
   // ---- lockstep comparator (identical to mist_esr_soc.sv) ----------------
+  // Addresses, data and results count only while they are used.
+  wire req0 = d_re0 | d_we0;
   assign lockstep_err = !rst && (
-      (i_addr0 != i_addr1) || (d_addr0 != d_addr1) || (d_re0 != d_re1) ||
-      (d_we0 != d_we1) || (d_be0 != d_be1) || (d_wdata0 != d_wdata1) ||
-      (rv0 != rv1) || (rpc0 != rpc1) || (rin0 != rin1) || (rwe0 != rwe1) ||
-      (rrd0 != rrd1) || (rval0 != rval1));
+      (i_en0 != i_en1) || (d_re0 != d_re1) || (d_we0 != d_we1) || (rv0 != rv1) ||
+      (i_en0 && i_addr0 != i_addr1) || (req0 && (d_addr0 != d_addr1 || d_be0 != d_be1)) || (d_we0 && d_wdata0 != d_wdata1) ||
+      (rv0 && (rpc0 != rpc1 || rin0 != rin1 || rwe0 != rwe1)) || (rv0 && rwe0 && (rrd0 != rrd1 || rval0 != rval1)));
 
   always_ff @(posedge clk) begin
     if (rst) fault <= 1'b0;
@@ -87,8 +87,8 @@ module mist_esr_isa_soc
   wire [AW-1:0] didx = d_addr0[AW+1:2];
   wire in_ram = (d_addr0[31:16] == BASE[31:16]);
 
-  assign imem_rdata = ram[iidx];
-  assign dmem_rdata = in_ram ? ram[didx] : 32'h0;
+  always_ff @(posedge clk) if (i_en0) imem_rdata <= ram[iidx];
+  always_ff @(posedge clk) if (d_re0) dmem_rdata <= in_ram ? ram[didx] : 32'h0;
 
   logic tohost_we_r; logic [XLEN-1:0] tohost_r;
   assign tohost = tohost_r; assign tohost_we = tohost_we_r;

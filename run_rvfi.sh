@@ -8,8 +8,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 VERILATOR="${VERILATOR:-verilator}"
-G=shared/three_sipp_esr/rtl
 K=shared/mist_es/rtl
+CELLS=""; for m in pkg alu branch csr decode immgen muldiv pmp regfile regfile_ecc rvc; do CELLS="$CELLS $K/mist_es_$m.sv"; done
 PYTHON="${PYTHON:-$(command -v python3 || command -v python)}"
 mkdir -p sim build/run-logs programs/build
 "$PYTHON" programs/build_smoke.py
@@ -17,11 +17,8 @@ mkdir -p sim build/run-logs programs/build
 echo "Building MIST-ESR RVFI testbench (-DRISCV_FORMAL)..."
 "$VERILATOR" --binary --timing -j 2 -Wno-fatal -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC \
   -DRISCV_FORMAL --timescale 1ns/1ps --top-module tb_mist_esr_rvfi \
-  --Mdir sim/rvfi_obj -o ../tb_mist_esr_rvfi -I"$G" -I"$K" -Irtl \
-  "$G/three_sipp_esr_pkg.sv" "$G/three_sipp_esr_alu.sv" "$G/three_sipp_esr_regfile.sv" \
-  "$G/three_sipp_esr_muldiv.sv" "$G/three_sipp_esr_csr.sv" "$G/three_sipp_esr_rvc.sv" \
-  "$G/three_sipp_esr_immgen.sv" "$G/three_sipp_esr_branch.sv" "$G/three_sipp_esr_decode.sv" \
-  "$G/three_sipp_esr_pmp.sv" "$K/mist_es_core.sv" rtl/mist_esr_soc.sv tb/tb_mist_esr_rvfi.sv \
+  --Mdir sim/rvfi_obj -o ../tb_mist_esr_rvfi -I"$K" -Irtl \
+  $CELLS "$K/mist_es_core.sv" rtl/mist_esr_soc.sv tb/tb_mist_esr_rvfi.sv \
   > build/run-logs/rvfi.build.log 2>&1 || { tail -30 build/run-logs/rvfi.build.log; echo "ERROR: build failed"; exit 1; }
 
 LOG=build/run-logs/rvfi.sim.log

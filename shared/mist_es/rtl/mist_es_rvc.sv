@@ -1,14 +1,15 @@
 // ============================================================================
-// three_sipp_esr_rvc.sv — RV32C 16-bit → 32-bit instruction expander (combinational)
+// mist_es_rvc.sv — RV32C 16-bit → 32-bit instruction expander (combinational)
 // ============================================================================
 
 `default_nettype none
 
-module three_sipp_esr_rvc (
+module mist_es_rvc (
   input  wire logic [15:0] instr16,
-  output logic [31:0] instr32,
-  output logic        is_compressed,
-  output logic        decomp_illegal
+  input  wire logic [15:0] upper16,          // the halfword after it: a 32-bit instruction passes through
+  output      logic [31:0] instr32,
+  output wire logic        is_compressed,
+  output      logic        decomp_illegal
 );
 
   function automatic logic [4:0] rp (input logic [2:0] bits);
@@ -40,7 +41,7 @@ module three_sipp_esr_rvc (
   logic [7:2]  swsp_off;
 
   always_comb begin
-    instr32        = {16'b0, instr16};
+    instr32        = {upper16, instr16};
     decomp_illegal = 1'b0;
     nzuimm    = 10'h0; lw_off    = 7'h0;  nzimm6    = 6'h0;
     j_off     = 11'h0; nzimm16   = 10'h0; lui_nzimm = 6'h0;
@@ -65,34 +66,6 @@ module three_sipp_esr_rvc (
               lw_off = {instr16[5], instr16[12:10], instr16[6], 2'b00};
               instr32 = {5'b0, lw_off[6], lw_off[5], rs2_p, rd_p,
                          3'b010, lw_off[4:0], 7'b010_0011};
-            end
-            // ---- Zcb: sub-word compressed loads/stores (funct3 = 100) --------
-            // rd_p = rp(inst[9:7]) is rs1'; rs2_p = rp(inst[4:2]) is rd'/rs2'.
-            3'b100: begin
-              case (instr16[12:10])
-                // C.LBU rd', uimm(rs1')  imm = {inst[5], inst[6]} (imm[1],imm[0])
-                3'b000: instr32 = {5'b0, {5'b0, instr16[5], instr16[6]}, rd_p,
-                                   3'b100, rs2_p, 7'b000_0011}; // lbu
-                // C.LHU / C.LH  imm = {inst[5], 1'b0} (imm[1] only); inst[6] picks LH
-                3'b001: begin
-                  if (instr16[6])   // C.LH  -> lh rd', uimm(rs1')
-                    instr32 = {5'b0, {5'b0, instr16[5], 1'b0}, rd_p,
-                               3'b001, rs2_p, 7'b000_0011};
-                  else              // C.LHU -> lhu rd', uimm(rs1')
-                    instr32 = {5'b0, {5'b0, instr16[5], 1'b0}, rd_p,
-                               3'b101, rs2_p, 7'b000_0011};
-                end
-                // C.SB rs2', uimm(rs1')  imm = {inst[5], inst[6]}
-                3'b010: instr32 = {7'b0, rs2_p, rd_p, 3'b000,
-                                   {3'b0, instr16[5], instr16[6]}, 7'b010_0011}; // sb
-                // C.SH rs2', uimm(rs1')  imm = {inst[5], 1'b0}; inst[6] must be 0
-                3'b011: begin
-                  if (instr16[6]) begin instr32 = 32'h0; decomp_illegal = 1'b1; end
-                  else instr32 = {7'b0, rs2_p, rd_p, 3'b001,
-                                  {3'b0, instr16[5], 1'b0}, 7'b010_0011}; // sh
-                end
-                default: begin instr32 = 32'h0; decomp_illegal = 1'b1; end
-              endcase
             end
             default: begin instr32 = 32'h0; decomp_illegal = 1'b1; end
           endcase
@@ -120,7 +93,7 @@ module three_sipp_esr_rvc (
                            instr16[2],  instr16[6],   4'b0000};
                 if (nzimm16 == 10'h0) begin instr32 = 32'h0; decomp_illegal = 1'b1; end
                 else instr32 = {{2{nzimm16[9]}}, nzimm16, 5'd2, 3'b000, 5'd2, 7'b001_0011};
-              end else begin   // rd==x0 is a HINT: expands to lui x0, imm (a NOP)
+              end else begin
                 lui_nzimm = {instr16[12], instr16[6:2]};
                 if (lui_nzimm == 6'h0) begin instr32 = 32'h0; decomp_illegal = 1'b1; end
                 else instr32 = {{14{lui_nzimm[5]}}, lui_nzimm, rd_full, 7'b011_0111};
@@ -144,25 +117,6 @@ module three_sipp_esr_rvc (
                     3'b001: instr32 = {7'b000_0000, rs2_p, rd_p, 3'b100, rd_p, 7'b011_0011};
                     3'b010: instr32 = {7'b000_0000, rs2_p, rd_p, 3'b110, rd_p, 7'b011_0011};
                     3'b011: instr32 = {7'b000_0000, rs2_p, rd_p, 3'b111, rd_p, 7'b011_0011};
-                    // ---- Zcb Q1: C.MUL and unary ops (inst[12]=1) -----------
-                    3'b110: // C.MUL rd', rd', rs2'  -> mul
-                      instr32 = {7'b000_0001, rs2_p, rd_p, 3'b000, rd_p, 7'b011_0011};
-                    3'b111: begin  // unary ops, selected by inst[4:2]
-                      case (instr16[4:2])
-                        // C.ZEXT.B -> andi rd', rd', 0xff
-                        3'b000: instr32 = {12'h0FF, rd_p, 3'b111, rd_p, 7'b001_0011};
-                        // C.SEXT.B -> sext.b (Zbb): OP-IMM funct7=0110000, funct3=001, rs2=00100
-                        3'b001: instr32 = {7'b011_0000, 5'b00100, rd_p, 3'b001, rd_p, 7'b001_0011};
-                        // C.ZEXT.H -> zext.h (Zbb): OP funct7=0000100, funct3=100, rs2=00000
-                        3'b010: instr32 = {7'b000_0100, 5'b00000, rd_p, 3'b100, rd_p, 7'b011_0011};
-                        // C.SEXT.H -> sext.h (Zbb): OP-IMM funct7=0110000, funct3=001, rs2=00101
-                        3'b011: instr32 = {7'b011_0000, 5'b00101, rd_p, 3'b001, rd_p, 7'b001_0011};
-                        // C.NOT -> xori rd', rd', -1
-                        3'b101: instr32 = {12'hFFF, rd_p, 3'b100, rd_p, 7'b001_0011};
-                        // 3'b100 = C.ZEXT.W (RV64 only) — illegal on RV32
-                        default: begin instr32 = 32'h0; decomp_illegal = 1'b1; end
-                      endcase
-                    end
                     default: begin instr32 = 32'h0; decomp_illegal = 1'b1; end
                   endcase
                 end
@@ -233,7 +187,7 @@ module three_sipp_esr_rvc (
         end
 
         default: begin
-          instr32 = {16'b0, instr16}; decomp_illegal = 1'b0;
+          instr32 = {upper16, instr16}; decomp_illegal = 1'b0;
         end
       endcase
     end
@@ -242,3 +196,28 @@ module three_sipp_esr_rvc (
 endmodule
 
 `default_nettype wire
+
+// ---- register numbers of an instruction word, before it is expanded ------------------
+// rs1 and rs2 of the instruction that mist_es_rvc makes from w[15:0] (or of a 32-bit one),
+// wherever that instruction uses them; much shorter than going through the expansion.
+// zero1 / zero2: the operand is x0, whatever the number says.
+module mist_es_rsel (
+  input  logic [31:0] w,        // instruction at bit 0
+  output logic [4:0]  rs1,
+  output logic [4:0]  rs2,
+  output logic        zero1,
+  output logic        zero2
+);
+  wire [4:0] rd = w[11:7], p1 = {2'b01, w[9:7]}, p2 = {2'b01, w[4:2]};
+  always_comb begin
+    case (w[1:0])
+      2'b00:   begin rs1 = (w[15:13] == 3'b000) ? 5'd2 : p1; rs2 = p2;     end   // ADDI4SPN; LW, SW
+      2'b01:   begin rs1 = w[15] ? p1 : rd;                  rs2 = p2;     end
+      2'b10:   begin rs1 = w[14] ? 5'd2 : rd;                rs2 = w[6:2]; end   // LWSP, SWSP: x2
+      default: begin rs1 = w[19:15];                         rs2 = w[24:20]; end
+    endcase
+    zero1 = (w[1:0] == 2'b01 && w[15:13] == 3'b010) ||                           // LI
+            (w[1:0] == 2'b10 && w[15:12] == 4'b1000 && w[6:2] != 5'd0);          // MV
+    zero2 = (w[1:0] == 2'b01 && w[15:14] == 2'b11);                              // BEQZ, BNEZ
+  end
+endmodule

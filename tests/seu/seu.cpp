@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <map>
 #include <random>
@@ -21,12 +22,12 @@ static std::vector<u32> prog; static const int NT = sizeof(targets) / sizeof(tar
 struct Run { std::vector<Ret> r; u32 tohost = 0; bool done = false, unc = false; int failed = 0, cycles = 0, upsets = 0, repairs = 0, badcopy = 0, unequal = 0; std::string last, diff; };
 // registers that differ between the cores; restored = only those that a repair writes
 static std::string unequal(R &r, bool restored) {
-  static const char *const L[] = {"__DOT__regs", "__DOT__mstatus", "__DOT__mie", "__DOT__mtvec", "__DOT__mscratch", "__DOT__mepc", "__DOT__mcause", "__DOT__mtval", "__DOT__mcycle", "__DOT__minstret", "__DOT__dpc", "__DOT__dcsr_ebreakm", "__DOT__dcsr_step"};
+  static const char *const L[] = {"__DOT__regs", "__DOT__mstatus", "__DOT__mie", "__DOT__xr", "__DOT__mcycle", "__DOT__minstret", "__DOT__dpc", "__DOT__dcsr_ebreakm", "__DOT__dcsr_step"};
   static std::vector<std::pair<const Target *, const Target *>> all, some;
   if (all.empty()) { std::map<std::string, const Target *> m; for (auto &x : targets) if (x.who == 0) m[std::string(x.name).substr(7)] = &x;
     for (auto &x : targets) if (x.who == 1 || x.who == 2) { const Target *y = m.at(std::string(x.name).substr(7)); all.push_back({&x, y}); for (auto l : L) { std::string n = x.name, e = l; if (n.size() > e.size() && n.compare(n.size() - e.size(), e.size(), e) == 0) some.push_back({&x, y}); } }
     if (some.size() != 2 * sizeof(L) / sizeof(L[0])) { printf("FAIL register list: %zu\n", some.size()); exit(1); } }
-  std::string w; for (auto &q : restored ? some : all) for (int b = 0; b < q.first->bits; b++) if (q.first->get(r, b) != q.second->get(r, b)) { if (w.size() < 200) w += std::string(q.first->name) + "[" + std::to_string(b) + "] "; break; }
+  std::string w; for (auto &q : restored ? some : all) { bool xr = strstr(q.first->name, "__DOT__xr") != nullptr; for (int b = 0; b < q.first->bits; b++) if (!(xr && (b / 32 == 4 || b / 32 > 5)) && q.first->get(r, b) != q.second->get(r, b)) { if (w.size() < 200) w += std::string(q.first->name) + "[" + std::to_string(b) + "] "; break; } }
   return w; }
 static Run run(uint64_t seed, int gmin, int gmax, int tail, const std::vector<Ret> *ref) {
   VerilatedContext c; Vmist_esr_tmr_soc t{&c}; R &r = *t.rootp; std::mt19937_64 g(seed); Run o;

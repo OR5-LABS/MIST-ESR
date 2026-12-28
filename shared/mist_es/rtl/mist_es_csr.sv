@@ -1,14 +1,14 @@
 // ============================================================================
-// three_sipp_esr_csr.sv — Machine-mode CSR file with trap/MRET support.
+// mist_es_csr.sv — Machine-mode CSR file with trap/MRET support.
 //
 // Single read port (combinational) + single write port (CSR instructions),
 // plus a trap interface used by the EX stage. Implements the minimal M-mode
 // register set needed to take ECALL/EBREAK/illegal traps and return via MRET.
 // ============================================================================
-`include "three_sipp_esr_pkg.sv"
+`include "mist_es_pkg.sv"
 
-module three_sipp_esr_csr
-  import three_sipp_esr_pkg::*;
+module mist_es_csr
+  import mist_es_pkg::*;
 #(
   // misa value advertised by this core. Default RV32IM; each core overrides to
   // reflect its true extensions (C, F, X-vector, ...). base=01 (32-bit) in
@@ -18,7 +18,6 @@ module three_sipp_esr_csr
   // Security options (default OFF -> M-mode-only cores are byte-identical):
   parameter bit U_MODE      = 1'b0,   // add User privilege mode + misa[U]
   parameter int PMP_REGIONS = 0,      // number of PMP regions (0 = no PMP)
-  parameter bit HPM         = 1'b0,   // mhpmcounter3..6 (0: they read 0)
   // Writable mie bits: MEIE (11), MTIE (7), MSIE (3). A core without an interrupt input
   // must clear its bit here: the enable of an unimplemented interrupt is read-only zero.
   parameter logic [31:0] MIE_MASK = 32'h0000_0888,
@@ -27,6 +26,7 @@ module three_sipp_esr_csr
 )(
   input  logic              clk,
   input  logic              rst,
+  input  logic              stop,       // mcycle stands still (debug mode)
 
   // CSR instruction read/write (EX stage)
   input  logic [11:0]       csr_addr,   // read and write address
@@ -40,30 +40,20 @@ module three_sipp_esr_csr
   output logic              data_m_o,    // data-access priv is M (honours MPRV)
   output logic              mmwp_o,      // mseccfg.MMWP (Smepmp M-mode whitelist)
   output logic              mml_o,       // mseccfg.MML  (Smepmp machine mode lockdown)
-  output logic              cfie_o,      // mseccfg.CFIE: control-flow-integrity checks enabled
   output logic [127:0]      pmpcfg_o,    // 16 pmpNcfg bytes
   output logic [511:0]      pmpaddr_o,   // 16 pmpaddrN words
 
   // Trap interface (EX stage)
   input  logic              trap_set,
-  input  logic [4:0]        trap_cause,
-  input  logic              trap_interrupt,   // 1 => mcause interrupt bit set
-  input  logic [XLEN-1:0]   trap_epc,
-  input  logic [XLEN-1:0]   trap_tval,
+  // mepc, mcause, mtval, mtvec and mscratch share one small memory. After trap_set the core
+  // writes the first three, one in each cycle (tw_we), and reads mtvec or mepc (redirect).
+  input  logic              tw_we,
+  input  logic [1:0]        tw_sel,           // 1 mepc, 2 mcause, 3 mtval
+  input  logic [XLEN-1:0]   tw_data,
+  input  logic              rd_mtvec,         // csr_rdata = mtvec
+  input  logic              rd_mepc,          // csr_rdata = mepc
   input  logic              mret,
-  input  logic [1:0]        retire,     // instructions committed this cycle; a trapping one does not count
-
-  // ---- Zihpm event strobes (assert in the cycle the event occurs) ----------
-  // A programmable counter counts when its mhpmeventN selector matches an event
-  // that is occurring this cycle. ev_cycle is implicitly always high (free-run).
-  // Plain inputs (tie 0 if unused) — cores that share this leaf cell but don't
-  // drive HPM events  leave them unconnected,
-  // exactly like irq_* below. (No SV default-port value: sv2v emits those as regs,
-  // which yosys rejects as "input port declared as register" and blocks synthesis.)
-  input  logic              ev_branch,     // a branch retired
-  input  logic              ev_brtaken,    // a taken branch retired
-  input  logic              ev_load,       // a load retired
-  input  logic              ev_store,      // a store retired
+  input  logic              retire,     // an instruction completed this cycle; a trapping one does not count
 
   // Interrupt pending lines (tie 0 if unused). Standard M-mode interrupts.
   input  logic              irq_timer,  // MTIP
@@ -78,25 +68,28 @@ module three_sipp_esr_csr
 );
   // Architectural registers
   logic [XLEN-1:0] mstatus;
-  logic [XLEN-1:0] mtvec;
-  logic [XLEN-1:0] mepc;
-  logic [XLEN-1:0] mcause;
-  logic [XLEN-1:0] mscratch;
-  logic [XLEN-1:0] mtval;
+  // index = the low three address bits: 340 mscratch, 341 mepc, 342 mcause, 343 mtval, 305 mtvec
+  logic [XLEN-1:0] xr [0:7];
+  initial for (int i = 0; i < 8; i++) xr[i] = '0;
+  wire [XLEN-1:0] mscratch = xr[0], mepc = xr[1], mcause = xr[2], mtval = xr[3], mtvec = xr[5];
+  wire       is_xr = (csr_addr == CSR_MSCRATCH) || (csr_addr == CSR_MEPC) || (csr_addr == CSR_MCAUSE) ||
+                     (csr_addr == CSR_MTVAL) || (csr_addr == CSR_MTVEC);
+  wire [2:0] xr_ra = rd_mtvec ? 3'd5 : rd_mepc ? 3'd1 : csr_addr[2:0];
+  wire [2:0] xr_wa = rst ? 3'd2 : tw_we ? {1'b0, tw_sel} : csr_addr[2:0];       // mcause = 0 after a reset
+  wire [XLEN-1:0] xr_q = xr[xr_ra], xr_d = rst ? '0 : tw_we ? tw_data : csr_wdata;
+  always_ff @(posedge clk)
+    if (rst || tw_we || (csr_we && is_xr))      // mepc[0] = 0 (IALIGN = 16), mtvec[1:0] = 0 (direct mode only)
+      xr[xr_wa] <= {xr_d[XLEN-1:2], xr_d[1] && (xr_wa != 3'd5), xr_d[0] && (xr_wa != 3'd5) && (xr_wa != 3'd1)};
   logic [XLEN-1:0] mie;
   logic [63:0]     mcycle;
   logic [63:0]     minstret;
-
-  // ---- Zihpm programmable counters 3..6 + their event selectors ------------
-  logic [63:0]     mhpmcounter [3:6];
-  logic [5:0]      mhpmevent   [3:6];   // event code select (0=off)
+  logic            retire_q;
 
   // ---- privilege + PMP state (active only when U_MODE / PMP_REGIONS set) ----
   logic [1:0]      priv;            // current privilege: 11=M, 00=U
   logic [127:0]    pmpcfg_r;        // 16 pmpNcfg bytes
   logic [511:0]    pmpaddr_r;       // 16 pmpaddrN words
   logic [2:0]      mseccfg;         // ePMP: {RLB[2], MMWP[1], MML[0]}
-  logic            cfie;            // mseccfg bit 10, custom, sticky: see mist_es_core.sv
   integer          jb;              // pmpcfg byte loop index
   wire             rlb = mseccfg[2];
 
@@ -117,7 +110,6 @@ module three_sipp_esr_csr
   assign data_m_o  = (U_MODE && mstatus[17]) ? (mstatus[12:11]==2'b11) : (priv==2'b11);
   assign mmwp_o    = mseccfg[1];
   assign mml_o     = mseccfg[0];
-  assign cfie_o    = cfie;
   // Smepmp: with MML=1 and RLB=0, a pmpcfg write may not create a new executable
   // M-mode-only rule or a locked shared-code rule; such a write is ignored.
   function automatic logic mml_blocked(input logic [7:0] c);
@@ -136,8 +128,6 @@ module three_sipp_esr_csr
 
   wire is_pmpaddr = (csr_addr[11:4] == 8'h3B);                 // 0x3B0..0x3BF
   wire is_pmpcfg  = (csr_addr[11:2] == 10'h0E8);               // 0x3A0..0x3A3
-  wire w_pmpaddr  = (csr_addr[11:4] == 8'h3B);
-  wire w_pmpcfg   = (csr_addr[11:2] == 10'h0E8);
 
   // misa is supplied by the MISA_VAL parameter (per-core true ISA advertisement).
 
@@ -146,20 +136,6 @@ module three_sipp_esr_csr
   wire [31:0] mcycle_hi   = mcycle[63:32];
   wire [31:0] minstret_lo = minstret[31:0];
   wire [31:0] minstret_hi = minstret[63:32];
-
-  // ---- Zihpm: decode "does event code EV occur this cycle?" -----------------
-  // Cycle counts every cycle; the others count when their retiring event fires.
-  function automatic logic ev_occurs(input logic [5:0] ev);
-    unique case (ev)
-      HPM_EV_CYCLE  : ev_occurs = 1'b1;
-      HPM_EV_INSTRET: ev_occurs = (retire != 2'd0);
-      HPM_EV_BRANCH : ev_occurs = ev_branch;
-      HPM_EV_BRTAKEN: ev_occurs = ev_brtaken;
-      HPM_EV_LOAD   : ev_occurs = ev_load;
-      HPM_EV_STORE  : ev_occurs = ev_store;
-      default       : ev_occurs = 1'b0;   // 0 or unknown = disabled
-    endcase
-  endfunction
 
   // ---- interrupts ----------------------------------------------------------
   // mip is read-only here, driven by the pending lines (MEIP/MTIP/MSIP).
@@ -173,39 +149,24 @@ module three_sipp_esr_csr
 
   // ---- read ----------------------------------------------------------------
   always_comb begin
-    if (PMP_REGIONS > 0 && is_pmpaddr)
+    if (rd_mtvec || rd_mepc || is_xr)
+      csr_rdata = xr_q;
+    else if (PMP_REGIONS > 0 && is_pmpaddr)
       csr_rdata = pmpaddr_r[csr_addr[3:0]*32 +: 32];
     else if (PMP_REGIONS > 0 && is_pmpcfg)
       csr_rdata = pmpcfg_r[csr_addr[1:0]*32 +: 32];
     else if (PMP_REGIONS > 0 && csr_addr == 12'h747)   // mseccfg
-      csr_rdata = {21'b0, cfie, 7'b0, mseccfg};
+      csr_rdata = {29'b0, mseccfg};
     else unique case (csr_addr)
       // Without U-mode MPP can only hold M.
       CSR_MSTATUS  : csr_rdata = U_MODE ? mstatus : {mstatus[31:13], 2'b11, mstatus[10:0]};
       CSR_MISA     : csr_rdata = misa_eff;
       CSR_MIE      : csr_rdata = mie;
-      CSR_MTVEC    : csr_rdata = mtvec;
-      CSR_MSCRATCH : csr_rdata = mscratch;
-      CSR_MEPC     : csr_rdata = mepc;
-      CSR_MCAUSE   : csr_rdata = mcause;
-      CSR_MTVAL    : csr_rdata = mtval;
       CSR_MIP      : csr_rdata = mip;
       CSR_MCYCLE,   12'hC00 : csr_rdata = mcycle_lo;     // C00..C82: read-only cycle/instret
       CSR_MCYCLEH,  12'hC80 : csr_rdata = mcycle_hi;
       CSR_MINSTRET, 12'hC02 : csr_rdata = minstret_lo;
       CSR_MINSTRETH,12'hC82 : csr_rdata = minstret_hi;
-      CSR_MHPMCOUNTER3 : csr_rdata = mhpmcounter[3][31:0];
-      CSR_MHPMCOUNTER4 : csr_rdata = mhpmcounter[4][31:0];
-      CSR_MHPMCOUNTER5 : csr_rdata = mhpmcounter[5][31:0];
-      CSR_MHPMCOUNTER6 : csr_rdata = mhpmcounter[6][31:0];
-      CSR_MHPMCOUNTER3H: csr_rdata = mhpmcounter[3][63:32];
-      CSR_MHPMCOUNTER4H: csr_rdata = mhpmcounter[4][63:32];
-      CSR_MHPMCOUNTER5H: csr_rdata = mhpmcounter[5][63:32];
-      CSR_MHPMCOUNTER6H: csr_rdata = mhpmcounter[6][63:32];
-      CSR_MHPMEVENT3 : csr_rdata = {26'd0, mhpmevent[3]};
-      CSR_MHPMEVENT4 : csr_rdata = {26'd0, mhpmevent[4]};
-      CSR_MHPMEVENT5 : csr_rdata = {26'd0, mhpmevent[5]};
-      CSR_MHPMEVENT6 : csr_rdata = {26'd0, mhpmevent[6]};
       CSR_MVENDORID: csr_rdata = '0;
       CSR_MARCHID  : csr_rdata = 32'h41535452;   // "ASTR"
       CSR_MHARTID  : csr_rdata = '0;
@@ -213,42 +174,41 @@ module three_sipp_esr_csr
     endcase
   end
 
+  // Machine counters are writable; a write replaces the increment of its cycle, for both halves.
+  // One operand mux in front of the adder.
+  // The write itself happens one cycle later, before any instruction can read the counter.
+  logic            cyc_we_l, cyc_we_h, ins_we_l, ins_we_h;
+  logic [XLEN-1:0] cnt_wdata;
+  wire             ins_we = csr_we && (csr_addr == CSR_MINSTRET || csr_addr == CSR_MINSTRETH);
+  always_ff @(posedge clk) begin
+    cnt_wdata <= csr_wdata;
+    cyc_we_l  <= !rst && csr_we && (csr_addr == CSR_MCYCLE);
+    cyc_we_h  <= !rst && csr_we && (csr_addr == CSR_MCYCLEH);
+    ins_we_l  <= !rst && csr_we && (csr_addr == CSR_MINSTRET);
+    ins_we_h  <= !rst && csr_we && (csr_addr == CSR_MINSTRETH);
+  end
+
   // ---- write / trap / counters --------------------------------------------
   always_ff @(posedge clk) begin
     if (rst) begin
       mstatus  <= '0;
-      mtvec    <= '0;
-      mepc     <= '0;
-      mcause   <= '0;
-      mscratch <= '0;
-      mtval    <= '0;
       mie      <= '0;
       mcycle   <= '0;
       minstret <= '0;
-      for (jb = 3; jb <= 6; jb = jb + 1) begin
-        mhpmcounter[jb] <= '0;
-        mhpmevent[jb]   <= 6'd0;               // all counters start disabled
-      end
+      retire_q <= 1'b0;
       priv      <= 2'b11;                      // start in M-mode
       pmpcfg_r  <= '0;
       pmpaddr_r <= '0;
       mseccfg   <= 3'b0;
-      cfie      <= 1'b0;
     end else begin
-      mcycle <= mcycle + 1'b1;
-      minstret <= minstret + 64'(retire);
-
-      // ---- Zihpm: each programmable counter increments when its selected event
-      //      occurs this cycle. A same-cycle software write (below) overrides.
-      for (jb = 3; jb <= 6; jb = jb + 1)
-        if (ev_occurs(mhpmevent[jb]))
-          mhpmcounter[jb] <= mhpmcounter[jb] + ((mhpmevent[jb] == HPM_EV_INSTRET) ? 64'(retire) : 64'd1);
+      mcycle <= {cyc_we_h ? cnt_wdata : mcycle[63:32], cyc_we_l ? cnt_wdata : mcycle[31:0]} + 64'(!(cyc_we_h | cyc_we_l | stop));
+      // The count of an instruction is added one cycle after it: no instruction reads a CSR
+      // in the cycle after another one finished (it is fetched then).
+      minstret <= {ins_we_h ? cnt_wdata : minstret[63:32], ins_we_l ? cnt_wdata : minstret[31:0]} + 64'(retire_q);
+      retire_q <= retire && !ins_we;       // the instruction that writes minstret does not count
 
       if (trap_set) begin
         // Enter trap: save context+priv, disable interrupts, vector to mtvec.
-        mepc            <= trap_epc;
-        mcause          <= {trap_interrupt, 26'd0, trap_cause};
-        mtval           <= trap_tval;
         mstatus[MPIE_BIT] <= mstatus[MIE_BIT];
         mstatus[MIE_BIT]  <= 1'b0;
         mstatus[12:11]    <= U_MODE ? priv : 2'b11;   // MPP = interrupted priv
@@ -262,7 +222,7 @@ module three_sipp_esr_csr
           if (mstatus[12:11] != 2'b11) mstatus[17] <= 1'b0;  // MRET to <M clears MPRV
         end else mstatus[12:11] <= 2'b11;
       end else if (csr_we) begin
-        if (PMP_REGIONS > 0 && w_pmpaddr) begin
+        if (PMP_REGIONS > 0 && is_pmpaddr) begin
           // a locked entry is immutable unless mseccfg.RLB (ePMP)
           // unimplemented entries read 0 (software counts regions this way);
           // a locked TOR entry also locks the address below it (its lower bound)
@@ -270,7 +230,7 @@ module three_sipp_esr_csr
               ((!pmpcfg_r[csr_addr[3:0]*8 + 7] && !tor_above_locked) || rlb))
             pmpaddr_r[csr_addr[3:0]*32 +: 32] <= csr_wdata;
         end
-        else if (PMP_REGIONS > 0 && w_pmpcfg) begin
+        else if (PMP_REGIONS > 0 && is_pmpcfg) begin
           for (jb = 0; jb < 4; jb = jb + 1)
             if ((int'(csr_addr[1:0])*4 + jb < PMP_REGIONS) &&
                 (!pmpcfg_r[(csr_addr[1:0]*4 + jb)*8 + 7] || rlb) &&   // per-entry lock
@@ -283,7 +243,6 @@ module three_sipp_esr_csr
         else if (PMP_REGIONS > 0 && csr_addr == 12'h747) begin    // mseccfg
           mseccfg[0] <= mseccfg[0] | csr_wdata[0];   // MML  sticky
           mseccfg[1] <= mseccfg[1] | csr_wdata[1];   // MMWP sticky
-          cfie       <= cfie | csr_wdata[10];        // CFIE sticky
           if (rlb || !any_locked)                     // RLB (Smepmp lock rule)
             mseccfg[2] <= csr_wdata[2];
         end
@@ -296,36 +255,9 @@ module three_sipp_esr_csr
               mstatus[12:11] <= mstatus[12:11];
           end
           CSR_MIE      : mie      <= csr_wdata & MIE_MASK;
-          // only direct mode is implemented: mtvec.MODE (bits 1:0) reads as 0
-          CSR_MTVEC    : mtvec    <= {csr_wdata[XLEN-1:2], 2'b00};
-          CSR_MSCRATCH : mscratch <= csr_wdata;
-          CSR_MEPC     : mepc     <= {csr_wdata[31:1], 1'b0};   // IALIGN=16: bit 0 is always 0
-          CSR_MCAUSE   : mcause   <= csr_wdata;
-          CSR_MTVAL    : mtval    <= csr_wdata;
-          // machine counters are writable; a write replaces this cycle's
-          // increment (full-width assignments, so the other half does not pick
-          // up the increment either)
-          CSR_MCYCLE   : mcycle   <= {mcycle[63:32], csr_wdata};
-          CSR_MCYCLEH  : mcycle   <= {csr_wdata, mcycle[31:0]};
-          CSR_MINSTRET : minstret <= {minstret[63:32], csr_wdata};
-          CSR_MINSTRETH: minstret <= {csr_wdata, minstret[31:0]};
-          // Zihpm programmable counters + event selectors (writable)
-          CSR_MHPMCOUNTER3 : mhpmcounter[3][31:0]  <= csr_wdata;
-          CSR_MHPMCOUNTER4 : mhpmcounter[4][31:0]  <= csr_wdata;
-          CSR_MHPMCOUNTER5 : mhpmcounter[5][31:0]  <= csr_wdata;
-          CSR_MHPMCOUNTER6 : mhpmcounter[6][31:0]  <= csr_wdata;
-          CSR_MHPMCOUNTER3H: mhpmcounter[3][63:32] <= csr_wdata;
-          CSR_MHPMCOUNTER4H: mhpmcounter[4][63:32] <= csr_wdata;
-          CSR_MHPMCOUNTER5H: mhpmcounter[5][63:32] <= csr_wdata;
-          CSR_MHPMCOUNTER6H: mhpmcounter[6][63:32] <= csr_wdata;
-          CSR_MHPMEVENT3   : mhpmevent[3] <= csr_wdata[5:0];
-          CSR_MHPMEVENT4   : mhpmevent[4] <= csr_wdata[5:0];
-          CSR_MHPMEVENT5   : mhpmevent[5] <= csr_wdata[5:0];
-          CSR_MHPMEVENT6   : mhpmevent[6] <= csr_wdata[5:0];
           default      : /* read-only or unimplemented: ignore */ ;
         endcase
       end
     end
-    if (!HPM) for (jb = 3; jb <= 6; jb = jb + 1) begin mhpmcounter[jb] <= '0; mhpmevent[jb] <= 6'd0; end
   end
 endmodule

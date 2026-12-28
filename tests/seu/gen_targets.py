@@ -19,7 +19,7 @@ for m in re.finditer(r'(?:VlUnpacked<(\w+)/\*(\d+):0\*/, (\d+)>|(CData|SData|IDa
     if not inst: continue
     path = m[9][inst.start():].removeprefix('__DOT__')
     leaf = path.split('__DOT__')[-1]
-    if leaf in ('pmpcfg_r', 'pmpaddr_r', 'mseccfg', 'cfie', 'mhpmcounter', 'mhpmevent'): continue   # constant 0 with SECURE=0
+    if leaf in ('pmpcfg_r', 'pmpaddr_r', 'mseccfg', 'priv'): continue   # constant 0 with SECURE=0
     if leaf not in regs or leaf.startswith('__V'): continue
     if m[1]: n, bits, wide = int(m[3]), int(m[2]) + 1, m[1] == 'VlWide'
     elif m[4]: n, bits, wide = 0, int(m[5]) + 1, False

@@ -21,16 +21,19 @@
 // repairs could not bring back; `uncorrectable` (sticky `fault_unc`) asserts if
 // no two usable cores agree.
 // ============================================================================
-`include "three_sipp_esr_pkg.sv"
+`include "mist_es_pkg.sv"
 
 module mist_esr_tmr
-  import three_sipp_esr_pkg::*;
+  import mist_es_pkg::*;
 #(
   parameter logic [XLEN-1:0] RESET_PC = 32'h0000_0000
 )(
   input  logic              clk,
   input  logic              rst,
+  // synchronous memories, as for the core: a cycle with imem_en or dmem_re = 1 presents an address,
+  // the data is used in the next cycle
   output logic [XLEN-1:0]   imem_addr,
+  output logic              imem_en,
   input  logic [XLEN-1:0]   imem_rdata,
   output logic [XLEN-1:0]   dmem_addr,
   output logic              dmem_re,
@@ -40,7 +43,6 @@ module mist_esr_tmr
   input  logic [XLEN-1:0]   dmem_rdata,
   input  logic              irq_timer, irq_soft, irq_ext,
   input  logic              mem_stall,
-  output logic              mem_req,
   output logic              fault_corrected, // pulse: a core was outvoted (masked)
   output logic [2:0]        fault_core,      // which core(s) disagreed with majority
   output logic              uncorrectable,   // pulse: no majority (>=2 faulty)
@@ -59,49 +61,50 @@ module mist_esr_tmr
   logic [XLEN-1:0] d_addr [0:2], d_wdata [0:2];
   logic            d_re [0:2], d_we [0:2];
   logic [3:0]      d_be [0:2];
-  logic            m_req [0:2];
+  logic            i_en [0:2];
   logic            rv [0:2], rwe [0:2];
   logic [XLEN-1:0] rpc [0:2], rin [0:2], rval [0:2];
   logic [4:0]      rrd [0:2];
 
   // repair port (the debug port of the cores)
-  logic            rep_halt, rep_resume, rep_valid, rep_csr;
-  logic [2:0]      rep_rst, halted;
-  logic [11:0]     rep_regno;
-  logic [XLEN-1:0] ar_rdata [0:2];
+  logic [2:0]      rep_halt, rep_resume, rep_rst, rep_valid, rep_write, rep_csr, halted;
+  logic [2:0][11:0] rep_regno;
+  logic [2:0][31:0] ar_rdata;
+  logic [31:0]     rep_wdata;
 
   // three explicit instances (explicit names keep fault-injection paths simple);
   // dont_touch: synthesis must not merge the copies
   (* dont_touch = "true" *) mist_es_core #(.RESET_PC(RESET_PC)) u_core0 (
-    .clk(clk), .rst(rst | rep_rst[0]), .imem_addr(i_addr[0]), .imem_rdata(imem_rdata),
+    .clk(clk), .rst(rst | rep_rst[0]), .imem_addr(i_addr[0]), .imem_en(i_en[0]), .imem_rdata(imem_rdata),
     .dmem_addr(d_addr[0]), .dmem_re(d_re[0]), .dmem_we(d_we[0]), .dmem_be(d_be[0]),
     .dmem_wdata(d_wdata[0]), .dmem_rdata(dmem_rdata),
-    .irq_timer(irq_timer), .irq_soft(irq_soft), .irq_ext(irq_ext), .mem_stall(mem_stall), .mem_req(m_req[0]),
+    .irq_timer(irq_timer), .irq_soft(irq_soft), .irq_ext(irq_ext), .mem_stall(mem_stall),
     .retire_valid(rv[0]), .retire_pc(rpc[0]), .retire_instr(rin[0]),
     .retire_rd_we(rwe[0]), .retire_rd(rrd[0]), .retire_rd_val(rval[0]),
-    .dbg_haltreq(rep_halt), .dbg_resumereq(rep_resume), .dbg_halted(halted[0]),
-    .dbg_ar_valid(rep_valid), .dbg_ar_write(rep_valid), .dbg_ar_csr(rep_csr),
-    .dbg_ar_regno(rep_regno), .dbg_ar_wdata(rep_wdata), .dbg_ar_rdata(ar_rdata[0]), .dbg_ar_done());
+    .dbg_haltreq(rep_halt[0]), .dbg_resumereq(rep_resume[0]), .dbg_halted(halted[0]),
+    .dbg_ar_valid(rep_valid[0]), .dbg_ar_write(rep_write[0]), .dbg_ar_csr(rep_csr[0]),
+    .dbg_ar_regno(rep_regno[0]), .dbg_ar_wdata(rep_wdata), .dbg_ar_rdata(ar_rdata[0]), .dbg_ar_done());
   (* dont_touch = "true" *) mist_es_core #(.RESET_PC(RESET_PC)) u_core1 (
-    .clk(clk), .rst(rst | rep_rst[1]), .imem_addr(i_addr[1]), .imem_rdata(imem_rdata),
+    .clk(clk), .rst(rst | rep_rst[1]), .imem_addr(i_addr[1]), .imem_en(i_en[1]), .imem_rdata(imem_rdata),
     .dmem_addr(d_addr[1]), .dmem_re(d_re[1]), .dmem_we(d_we[1]), .dmem_be(d_be[1]),
     .dmem_wdata(d_wdata[1]), .dmem_rdata(dmem_rdata),
-    .irq_timer(irq_timer), .irq_soft(irq_soft), .irq_ext(irq_ext), .mem_stall(mem_stall), .mem_req(m_req[1]),
+    .irq_timer(irq_timer), .irq_soft(irq_soft), .irq_ext(irq_ext), .mem_stall(mem_stall),
     .retire_valid(rv[1]), .retire_pc(rpc[1]), .retire_instr(rin[1]),
     .retire_rd_we(rwe[1]), .retire_rd(rrd[1]), .retire_rd_val(rval[1]),
-    .dbg_haltreq(rep_halt), .dbg_resumereq(rep_resume), .dbg_halted(halted[1]),
-    .dbg_ar_valid(rep_valid), .dbg_ar_write(rep_valid), .dbg_ar_csr(rep_csr),
-    .dbg_ar_regno(rep_regno), .dbg_ar_wdata(rep_wdata), .dbg_ar_rdata(ar_rdata[1]), .dbg_ar_done());
+    .dbg_haltreq(rep_halt[1]), .dbg_resumereq(rep_resume[1]), .dbg_halted(halted[1]),
+    .dbg_ar_valid(rep_valid[1]), .dbg_ar_write(rep_write[1]), .dbg_ar_csr(rep_csr[1]),
+    .dbg_ar_regno(rep_regno[1]), .dbg_ar_wdata(rep_wdata), .dbg_ar_rdata(ar_rdata[1]), .dbg_ar_done());
   (* dont_touch = "true" *) mist_es_core #(.RESET_PC(RESET_PC)) u_core2 (
-    .clk(clk), .rst(rst | rep_rst[2]), .imem_addr(i_addr[2]), .imem_rdata(imem_rdata),
+    .clk(clk), .rst(rst | rep_rst[2]), .imem_addr(i_addr[2]), .imem_en(i_en[2]), .imem_rdata(imem_rdata),
     .dmem_addr(d_addr[2]), .dmem_re(d_re[2]), .dmem_we(d_we[2]), .dmem_be(d_be[2]),
     .dmem_wdata(d_wdata[2]), .dmem_rdata(dmem_rdata),
-    .irq_timer(irq_timer), .irq_soft(irq_soft), .irq_ext(irq_ext), .mem_stall(mem_stall), .mem_req(m_req[2]),
+    .irq_timer(irq_timer), .irq_soft(irq_soft), .irq_ext(irq_ext), .mem_stall(mem_stall),
     .retire_valid(rv[2]), .retire_pc(rpc[2]), .retire_instr(rin[2]),
     .retire_rd_we(rwe[2]), .retire_rd(rrd[2]), .retire_rd_val(rval[2]),
-    .dbg_haltreq(rep_halt), .dbg_resumereq(rep_resume), .dbg_halted(halted[2]),
-    .dbg_ar_valid(rep_valid), .dbg_ar_write(rep_valid), .dbg_ar_csr(rep_csr),
-    .dbg_ar_regno(rep_regno), .dbg_ar_wdata(rep_wdata), .dbg_ar_rdata(ar_rdata[2]), .dbg_ar_done());
+    .dbg_haltreq(rep_halt[2]), .dbg_resumereq(rep_resume[2]), .dbg_halted(halted[2]),
+    .dbg_ar_valid(rep_valid[2]), .dbg_ar_write(rep_write[2]), .dbg_ar_csr(rep_csr[2]),
+    .dbg_ar_regno(rep_regno[2]), .dbg_ar_wdata(rep_wdata), .dbg_ar_rdata(ar_rdata[2]), .dbg_ar_done());
+
 
   // ---- outputs of each core as one vector ------------------------------------
   // A field counts only while it means something (address with a request, result
@@ -110,7 +113,7 @@ module mist_esr_tmr
   logic [VW-1:0] o [0:2];
   for (genvar k = 0; k < 3; k++) begin : g_out
     wire req = d_re[k] | d_we[k];
-    assign o[k] = { i_addr[k], m_req[k], d_re[k], d_we[k], rv[k], rv[k] & rwe[k],
+    assign o[k] = { i_addr[k] & {XLEN{i_en[k]}}, i_en[k], d_re[k], d_we[k], rv[k], rv[k] & rwe[k],
                     d_addr[k]  & {XLEN{req}}, d_be[k] & {4{req}}, d_wdata[k] & {XLEN{d_we[k]}},
                     rpc[k] & {XLEN{rv[k]}}, rin[k] & {XLEN{rv[k]}},
                     rrd[k] & {5{rv[k] & rwe[k]}}, rval[k] & {XLEN{rv[k] & rwe[k]}} };
@@ -119,15 +122,15 @@ module mist_esr_tmr
   // ---- bitwise majority voters (mask any single faulty core, per bit) ------
   `define MAJ3(a,b,c) (((a)&(b)) | ((a)&(c)) | ((b)&(c)))
   wire [VW-1:0] v = `MAJ3(o[0], o[1], o[2]);
-  wire [XLEN-1:0] rep_wdata = `MAJ3(ar_rdata[0], ar_rdata[1], ar_rdata[2]);
   wire [XLEN-1:0] v_i_addr, v_d_addr, v_d_wd, v_rpc, v_rin, v_rval;
   wire [3:0] v_d_be; wire [4:0] v_rrd; wire v_d_re, v_d_we, v_rv, v_rwe;
-  assign {v_i_addr, mem_req, v_d_re, v_d_we, v_rv, v_rwe, v_d_addr, v_d_be, v_d_wd, v_rpc, v_rin, v_rrd, v_rval} = v;
+  assign {v_i_addr, imem_en, v_d_re, v_d_we, v_rv, v_rwe, v_d_addr, v_d_be, v_d_wd, v_rpc, v_rin, v_rrd, v_rval} = v;
 
-  // ---- agreement, fault reporting, repair ------------------------------------
-  mist_esr_repair u_repair (
-    .clk(clk), .rst(rst), .eq01(o[0] == o[1]), .eq02(o[0] == o[2]), .eq12(o[1] == o[2]), .halted(halted),
-    .halt(rep_halt), .resume(rep_resume), .core_rst(rep_rst), .ar_valid(rep_valid), .ar_csr(rep_csr), .ar_regno(rep_regno),
+  // ---- comparison, fault reporting, repair ------------------------------------
+  mist_esr_repair #(.VW(VW)) u_repair (
+    .clk(clk), .rst(rst), .o0(o[0]), .o1(o[1]), .o2(o[2]), .halted(halted),
+    .halt(rep_halt), .resume(rep_resume), .core_rst(rep_rst), .ar_valid(rep_valid), .ar_write(rep_write),
+    .ar_csr(rep_csr), .ar_regno(rep_regno), .ar_wdata(rep_wdata), .ar_rdata(ar_rdata),
     .fault_corrected(fault_corrected), .fault_core(fault_core), .uncorrectable(uncorrectable), .fault_unc(fault_unc),
     .repairing(repairing), .core_failed(core_failed));
 
