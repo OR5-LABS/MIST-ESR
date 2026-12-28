@@ -1,4 +1,4 @@
-// The TMR core with memories that answer in the same cycle. The outputs are registered: they describe the
+// The TMR core with synchronous memories. The outputs are registered: they describe the
 // instruction that finished in the previous cycle, and the state before it.
 // The trap state is read from core 0: upsets go into the other two cores only.
 `define C u_tmr.u_core0
@@ -10,17 +10,30 @@ module dut #(parameter bit STALL = 0) (
   output logic [1:0] c_prv, output logic [31:0] c_mstatus, c_mie, c_mtvec, c_mscratch, c_mepc, c_mcause, c_mtval,
   output logic [2:0] c_mseccfg, output logic [63:0] c_pmpcfg, output logic [31:0] c_pmpaddr [0:7],
   output wire fault_unc, repairing, output wire [2:0] core_failed);
-  wire [31:0] ia, da, dw; wire dre, dwe; wire [3:0] dbe; wire cv, cwe; wire [31:0] cpc, cin, cval; wire [4:0] crd;
+  wire [31:0] ia, da, dw; wire ien, dre, dwe; wire [3:0] dbe; wire cv, cwe; wire [31:0] cpc, cin, cval; wire [4:0] crd;
   logic [31:0] mem [0:65535] /*verilator public_flat_rw*/;
-  // STALL=1: every access waits a random number of cycles (none in half of the cases), with garbage until it is ready
-  logic [31:0] lfsr; wire mreq, stall = STALL && mreq && lfsr[0];
+  // STALL=1: every access waits a random number of cycles (none in half of the cases). Read data is there for one
+  // cycle, in all others there is garbage. An access while the memory is busy is a protocol error and is not done.
+  logic [31:0] lfsr, ir, dr, iq, dq; logic busy, ip, dp; wire stall = busy;
   always_ff @(posedge clk) lfsr <= rst ? 32'h1 : {lfsr[30:0], lfsr[31] ^ lfsr[21] ^ lfsr[1] ^ lfsr[0]};
-  wire [31:0] ir = stall ? 32'hDEAD_BEEF : mem[ia[17:2]], dr = dre && !stall ? mem[da[17:2]] : 32'hDEAD_BEEF;   // garbage unless requested
-  wire trap = `C.state == 4'd1 && `C.ex_trap, ev = !rst && (cv || trap);        // a load that traps does not commit
+  wire wait_more = STALL && lfsr[0];
+  always_ff @(posedge clk) begin
+    ir <= 32'hDEAD_BEEF; dr <= 32'hDEAD_BEEF;
+    if (rst) begin busy <= 1'b0; ip <= 1'b0; dp <= 1'b0; end
+    else if (busy) begin
+      if (ien || dre || dwe) begin $display("ACCESS WHILE THE MEMORY IS BUSY"); $stop; end
+      if (!wait_more) begin busy <= 1'b0; if (ip) ir <= iq; if (dp) dr <= dq; end
+    end else if (ien || dre || dwe) begin
+      ip <= ien; dp <= dre; iq <= mem[ia[17:2]]; dq <= mem[da[17:2]];
+      if (wait_more) busy <= 1'b1;
+      else begin if (ien) ir <= mem[ia[17:2]]; if (dre) dr <= mem[da[17:2]]; end
+    end
+  end
+  wire trap = `C.trap, ev = !rst && cv;
   logic pend; logic [2:0] pmip, high;
   always_ff @(posedge clk) begin
-    if (dwe && !rst && !stall) for (int i = 0; i < 4; i++) if (dbe[i]) mem[da[17:2]][8*i +: 8] <= dw[8*i +: 8];
-    wv <= dwe && !rst && !stall; wa <= da; wd <= dw; wb <= dbe; rv <= ev; high <= ev ? '1 : high & irq;
+    if (dwe && !rst) for (int i = 0; i < 4; i++) if (dbe[i]) mem[da[17:2]][8*i +: 8] <= dw[8*i +: 8];
+    wv <= dwe && !rst; wa <= da; wd <= dw; wb <= dbe; rv <= ev; high <= ev ? '1 : high & irq;
     if (ev) begin
       rpc <= cpc; rin <= cin; rwe <= cwe; rrd <= crd; rval <= cval; rtrap <= trap; rmip <= irq; rimip <= pmip; rirq <= pend; rhigh <= high & irq; pend <= 1'b0;
       c_prv <= `C.u_csr.priv; c_mie <= `C.u_csr.mie; c_mtvec <= `C.u_csr.mtvec; c_mscratch <= `C.u_csr.mscratch; c_mepc <= `C.u_csr.mepc; c_mcause <= `C.u_csr.mcause; c_mtval <= `C.u_csr.mtval;
@@ -30,7 +43,7 @@ module dut #(parameter bit STALL = 0) (
     if (`C.take_irq) begin pend <= 1'b1; pmip <= irq; end
     if (rst) begin pend <= 1'b0; rirq <= 1'b0; high <= '0; end
   end
-  mist_esr_tmr u_tmr (.clk, .rst, .imem_addr(ia), .imem_rdata(ir), .mem_stall(stall), .mem_req(mreq),
+  mist_esr_tmr u_tmr (.clk, .rst, .imem_addr(ia), .imem_en(ien), .imem_rdata(ir), .mem_stall(stall),
     .dmem_addr(da), .dmem_re(dre), .dmem_we(dwe), .dmem_be(dbe), .dmem_wdata(dw), .dmem_rdata(dr), .irq_timer(irq[0]), .irq_soft(irq[1]), .irq_ext(irq[2]),
     .fault_corrected(), .fault_core(), .uncorrectable(), .fault_unc, .repairing, .core_failed,
     .retire_valid(cv), .retire_pc(cpc), .retire_instr(cin), .retire_rd_we(cwe), .retire_rd(crd), .retire_rd_val(cval));

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """mkconfig.py <riscv-arch-test checkout> <out dir> <0|1 SECURE> <gcc prefix> <sail_riscv_sim>
 
-Describes the MIST-ES core of MIST-ESR (the file it shares with MIST-Q) to the RISC-V Architectural Certification Tests. It starts from the
+Describes the core of MIST-ESR (MIST-ES with atomics) to the RISC-V Architectural Certification Tests. It starts from the
 checkout's own Hazard3 description (same memory map and test devices as verif/tb/vtop.cpp)
 and changes what differs, so this file is the list of our architectural choices.
 """
@@ -14,10 +14,9 @@ os.makedirs(out, exist_ok=True)
 # ---- UDB description ---------------------------------------------------------------
 d = yaml.safe_load(open(f"{src}/hazard3-rv32imacb-u-pmp.yaml"))
 d["name"] = name
-d["description"] = "MIST-ES core with A, B, Zcb, Zicond, Zkne, " + ("SECURE=1 (M+U, 8 PMP regions, Smepmp)" if secure else "SECURE=0 (M only)")
-keep = {"I", "M", "Zmmul", "A", "Zaamo", "Zalrsc", "C", "Zca", "Zcb", "B", "Zba", "Zbb", "Zbs", "Zbc", "Zbkc", "Zicsr", "Zifencei", "Zicntr", "Sm"} | ({"U"} if secure else set())
+d["description"] = "MIST-ES core with A, " + ("SECURE=1 (M+U, 8 PMP regions, Smepmp)" if secure else "SECURE=0 (M only)")
+keep = {"I", "M", "Zmmul", "A", "Zaamo", "Zalrsc", "C", "Zca", "Zicsr", "Zifencei", "Zicntr", "Sm"} | ({"U"} if secure else set())
 ext = [e for e in d["implemented_extensions"] if e["name"] in keep]
-ext += [{"name": "Zicond", "version": "= 1.0.0"}, {"name": "Zkne", "version": "= 1.0.0"}]
 d["implemented_extensions"] = ext
 p = d["params"]
 for k in ("NON_STANDARD_EXTENSION_IMPLEMENTED",): p[k] = False
@@ -36,7 +35,7 @@ p.update({
     "MCOUNTINHIBIT_IMPLEMENTED": True, "COUNTINHIBIT_EN": [False] * 32,   # reads as zero
     "NUM_PMP_ENTRIES": 16 if secure else 0, "NUM_USABLE_PMP_ENTRIES": 8 if secure else 0,
 })
-for k in ("IMP_ID_VALUE", "HPM_EVENTS"): p.pop(k, None)
+for k in ("IMP_ID_VALUE", "HPM_EVENTS", "MUTABLE_MISA_B"): p.pop(k, None)
 p["MCOUNTENABLE_EN"] = [False] * 32                  # mcounteren reads as zero
 if not secure:
     for k in ("MUTABLE_MISA_U", "U_MODE_ENDIANNESS", "UXLEN", "TRAP_ON_ECALL_FROM_U",
@@ -66,8 +65,8 @@ j["platform"].update({"archid": 0x41535452, "impid": 0, "wfi_is_nop": not secure
 j["platform"]["reservation"].update({"reservation_set_size_exp": 2, "require_exact_reservation_addr": True,
                                      "invalidate_on_same_hart_store": True, "invalidate_on_xret": False})
 e = j["extensions"]
-for k in ("Zbkb", "Zbkx", "Zihintntl", "Zihintpause"): e[k]["supported"] = False
-for k in ("Zicond", "Zkne"): e[k]["supported"] = True
+for k in ("B", "Zcb", "Zba", "Zbb", "Zbs", "Zbc", "Zbkb", "Zbkc", "Zbkx", "Zicond", "Zihintntl", "Zihintpause"):
+    if k in e: e[k]["supported"] = False
 e["U"]["supported"] = secure
 json.dump(j, open(f"{out}/sail.json", "w"), indent=1)
 

@@ -1,4 +1,4 @@
-// TMR core of MIST-ES cores with A, B and crypto: what the core has and which differences the specification allows.
+// TMR core of MIST-ES cores with A: what the core has and which differences the specification allows.
 #ifndef SECURE
 #define SECURE 0
 #endif
@@ -7,11 +7,10 @@
 #define CORE_IRQ 1
 #define CORE_CSR 1
 #define CORE_AHEAD 2   // words stored before the instruction retires
-#define ISA "rv32imac_zicsr_zifencei_zicntr_zicclsm_zcb_zba_zbb_zbc_zbs_zicond_zbkb_zknh_zkne"   // the core has the parts of Zbkb and Zknh that gen.h uses
-static const char *core_isa() { return SECURE ? ISA "_smepmp" : ISA; }
+static const char *core_isa() { return "rv32imac_zicsr_zifencei_zicntr_zicclsm"; }
 static bool sc_may_fail = false;
 static void core_features(Feat &F) {
-  F.crypto = true; F.u = SECURE; F.pmp = CORE_PMP; 
+  F.crypto = F.zb = F.zicond = F.zcb = false; F.u = SECURE; F.pmp = CORE_PMP; 
   F.rcsr = {0x300, 0x301, 0x304, 0x305, 0x310, 0x340, 0x341, 0x342, 0x343, 0x344, 0xB00, 0xB02, 0xB80, 0xB82, 0xC00, 0xC02, 0xC80, 0xC82, 0xF11, 0xF12, 0xF13, 0xF14, 0xF15, 0x7B0, 0x7B1, 0x015, 0x5C0, 0x180, 0x100, 0x105, 0x141, 0x001, 0xC20, 0xFFF};
   F.wcsr = {0x340, 0x341, 0x342, 0x343, 0x340, 0x341, 0xB02, 0xB82, 0xB00, 0x344, 0x310, 0xF14, 0xC02, 0x7B0};
   if (F.pmp) for (u32 a : {0x3A0, 0x3A1, 0x3A2, 0x3A3, 0x3B0, 0x3B3, 0x3B7, 0x3B8, 0x3BF, 0x747, 0x757}) F.rcsr.push_back(a);

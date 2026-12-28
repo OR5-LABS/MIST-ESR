@@ -13,7 +13,7 @@
 
 </div>
 
-A fault-tolerant **RV32IMAC** core: two copies in lockstep detect single-event upsets, three copies with majority voting mask them.
+A fault-tolerant **RV32IMAC** core: two copies in lockstep detect a fault, three copies with majority voting mask it and then repair the copy that was hit.
 
 ![diagram](diagram.svg)
 
@@ -23,14 +23,15 @@ A fault-tolerant **RV32IMAC** core: two copies in lockstep detect single-event u
 
 | | |
 | :--- | :--- |
-| **ISA** | `RV32IMAC_Zicsr` |
+| **ISA** | `RV32IMACB_Zicsr_Zifencei_Zicntr` with `Zbc`, `Zcb`, `Zicond`, `Zkne` |
 | **Microarchitecture** | Area-optimized multi-cycle FSM (`FETCH` → `EXEC` → `LOAD/MD` → `FETCH`), deterministic |
 | **Safety Redundancy** | Dual-Core Lockstep (DCLS) detection & Triple Modular Redundancy (TMR) masking |
-| **DCLS Comparator** | Cycle-by-cycle comparison of PC, fetch, memory requests, wdata, be, and retire bus |
-| **Fault Reaction** | Single-cycle `lockstep_err` pulse + sticky latched `fault` status bit |
-| **TMR Voting** | 2-of-3 bitwise majority voter on memory and control buses |
+| **DCLS Comparator** | Comparison of fetch address, memory request and retired instruction in every cycle |
+| **Fault Reaction (DCLS)** | `lockstep_err` in the same cycle and a sticky `fault` bit; the SoC reports and does not stop the cores |
+| **TMR Voting** | 2-of-3 bitwise majority voter on all outputs |
+| **TMR Repair** | All registers are voted and rewritten in the three cores, about 100 to 150 clock cycles for each repair |
 | **Privilege Modes** | Machine (M) |
-| **Bus Interfaces** | Zero-latency tightly-coupled Harvard memories (64 KB IMEM, 64 KB DRAM, CLINT, tohost) |
+| **Bus Interfaces** | Separate instruction and data ports, read data in the same cycle, wait input (`mist_esr_tmr`) |
 | **Debug** | RISC-V External Debug via JTAG (debug spec 0.13.2, DTM + DM) |
 | **Target FPGA** | Digilent Arty A7-100T |
 
@@ -44,26 +45,7 @@ A fault-tolerant **RV32IMAC** core: two copies in lockstep detect single-event u
 
 ---
 
-## Resource Utilization
-
-Synthesized and implemented using **AMD Vivado** for the `xc7a100tcsg324-1`.
-
-| Configuration | LUTs | BRAM | DSP |
-| :--- | :---: | :---: | :---: |
-| **MIST-ESR Core** (OOC) | 4,687 | 0 | 12 |
-
----
-
-## Benchmark Metrics
-
-Measured on FPGA **Arty A7-100T** with the lockstep comparator active and zero divergence.
-
-| Benchmark | At 25 MHz |
-| :--- | :--- |
-| **CoreMark 1.0** (10 iter) | **1.31 CoreMark/MHz** |
-| **Dhrystone 2.1** (1,000 runs) | **0.451 DMIPS/MHz** |
-
-Detailed results: **[tests.md](tests.md)**
+@@AREA@@
 
 ---
 
@@ -84,7 +66,8 @@ Set `RISCV_TC=/path/to/toolchain/bin` to point at a non-`PATH` toolchain.
 ## Build & Test
 
 ```bash
-./build.sh sim        # Lockstep and TMR clean & fault-injected simulations
+./build.sh sim        # lockstep and TMR, without and with an injected fault
+./run_seu.sh          # random upsets in every register of the TMR cores and the repair logic
 ./build.sh clean      # remove build and simulation artifacts
 ./run_tests.sh        # full regression battery checked against tests/expected.txt
 ```
@@ -108,24 +91,48 @@ lockstep_err = !rst && (
 );
 ```
 
-### Triple Modular Redundancy (TMR) Majority Voter
+### Triple Modular Redundancy (TMR): vote and repair
 
-For each bus signal bit `S`, the voted output `V` is computed as:
+For each output bit `S`, the voted output `V` is
 
 $$V = (S_0 \land S_1) \lor (S_1 \land S_2) \lor (S_0 \land S_2)$$
 
-A fault in any single core is filtered instantly in hardware with zero latency penalty.
+so a fault in one core does not reach the memory or the retirement port. Voting alone leaves that core out of
+step, and a later fault in a second core would then have no majority. `rtl/mist_esr_repair.sv` therefore
+repairs it at once:
+
+1. All three cores halt at their next instruction boundary.
+2. Every register (`x1` to `x31`, the trap registers, the counters and the `pc`) is read from the three cores,
+   voted, and written back to all of them. The program and data memories are not used.
+3. The three cores continue together.
+
+| Signal | Meaning |
+| :--- | :--- |
+| `fault_corrected`, `fault_core` | A core disagreed and was outvoted; which one |
+| `repairing` | The cores are stopped for a repair |
+| `core_failed` | A core needed a fourth repair without 1,024 good cycles in between: it stays outvoted, the other two are compared |
+| `uncorrectable`, `fault_unc` | No majority (pulse, sticky) |
+
+The state of the repair logic itself is kept three times and voted.
+
+Limits:
+
+- An upset in a register is repaired when it first changes an output. Until then a second upset in the same
+  register bit of another core cannot be corrected. There is no periodic scrubbing.
+- The voter, the comparators, the clock, the reset and the memories are single; the memories have no error correction.
+- The cores are built with `SECURE=0` (Machine mode only). User mode and PMP state cannot be restored by a repair.
+- The registers are stopped for each repair, so the reaction to an interrupt can be that much later.
+- No safety certification (ISO 26262, IEC 61508, DO-254) has been done.
 
 ### Memory Map
 
 | Address Range | Size | Access | Description |
 | :--- | :---: | :---: | :--- |
-| `0x0000_0000 – 0x0000_FFFF` | 64 KB | R/W | Unified Instruction/Data Memory |
-| `0x0200_BFF0` | 4 B | R/W | CLINT `minstret` / instruction counter |
-| `0x0200_BFF8` | 8 B | R/W | CLINT `mtime` timer register |
-| `0x2000_0000` | 4 B | W | `tohost` simulation control mailbox |
-| `0x5C00_0000` | 4 B | W | Simulation UART (character console out) |
-| `0x8000_0000 – 0x8000_FFFF` | 64 KB | R/W | Mirrored DRAM Region |
+| `0x0000_0000 – 0x0000_7FFF` | 32 KB | R | Instruction memory (readable as data) |
+| `0x2000_0000` | 4 B | W | `tohost` simulation mailbox |
+| `0x8000_0000 – 0x8000_7FFF` | 32 KB | R/W | Data memory |
+
+The SoCs have no interrupt sources; the TMR core `rtl/mist_esr_tmr.sv` has interrupt inputs.
 
 ---
 
@@ -135,11 +142,14 @@ A fault in any single core is filtered instantly in hardware with zero latency p
 MIST-ESR/
 ├── rtl/
 │   ├── mist_esr_soc.sv         Dual-Core Lockstep (DCLS) safety SoC
-│   ├── mist_esr_tmr_soc.sv     Triple Modular Redundancy (TMR) safety SoC
+│   ├── mist_esr_tmr.sv         three cores, voter and repair, with the ports of one core
+│   ├── mist_esr_repair.sv      repair controller
+│   ├── mist_esr_tmr_soc.sv     the TMR core with memories
 │   └── mist_esr_isa_soc.sv     lockstep SoC used for ISA evaluation
 ├── shared/                     MIST-ES core and shared leaf cells (ALU, CSR, MulDiv, ImmGen, RVC, PMP)
 ├── tb/                         testbenches (lockstep + SEU injection, TMR voting, ISA driver)
-├── tests/                      regression test baseline (expected.txt)
+├── tests/                      expected results, random upset test (seu/)
+├── verif/                      architecture tests and comparison with Spike on the TMR core
 ├── programs/                   assembly test builders
 ├── sw/                         firmware, binary-to-hex utilities, linker script
 └── tools/                      toolchain scripts (bin2hex.py)
