@@ -19,35 +19,50 @@ module arty_soc #(
 );
   localparam int IAW = $clog2(IMEM_WORDS), DAW = $clog2(DRAM_WORDS);
 
-  wire [31:0] imem_addr, dmem_wdata;
-  wire [31:0] dmem_addr;
-  wire        imem_en, dmem_re, dmem_we;
-  wire [3:0]  dmem_be;
-  logic [31:0] imem_rdata, dmem_rdata;
+  // Reads: one port and one copy of both memories for each core. Writes: voted, one cycle later (an instruction
+  // that reads what a store wrote presents its address two cycles after the store at the earliest).
+  wire [2:0][31:0] imem_addr, rd_addr;
+  wire [2:0]  imem_en, rd_en;
+  logic [2:0][31:0] imem_rdata, dmem_rdata;
+  wire [31:0] v_addr, v_wdata;
+  wire        v_we;
+  wire [3:0]  v_be;
+  logic [31:0] dmem_addr, dmem_wdata;
+  logic        dmem_we;
+  logic [3:0]  dmem_be;
+  always_ff @(posedge clk) begin
+    dmem_addr <= v_addr; dmem_wdata <= v_wdata; dmem_be <= v_be; dmem_we <= v_we && !rst;
+  end
 
   mist_esr_tmr u_core (
-    .clk, .rst, .imem_addr, .imem_en, .imem_rdata, .dmem_addr, .dmem_re, .dmem_we, .dmem_be,
-    .dmem_wdata, .dmem_rdata,
+    .clk, .rst, .imem_addr(), .imem_en(), .dmem_addr(v_addr), .dmem_re(), .dmem_we(v_we), .dmem_be(v_be), .dmem_wdata(v_wdata),
+    .core_imem_addr(imem_addr), .core_imem_en(imem_en), .core_dmem_addr(rd_addr), .core_dmem_re(rd_en), .imem_rdata, .dmem_rdata,
     .irq_timer(1'b0), .irq_soft(1'b0), .irq_ext(1'b0), .mem_stall(1'b0),
     .fault_corrected(), .fault_core(), .uncorrectable(), .fault_unc(), .repairing(), .core_failed(),
     .retire_valid(), .retire_pc(), .retire_instr(), .retire_rd_we(), .retire_rd(), .retire_rd_val());
 
   // ---- memories ----------------------------------------------------------
-  logic [31:0] imem_q, dram_q;
-  (* ram_style = "block" *) logic [31:0] imem [0:IMEM_WORDS-1];
-  initial $readmemh(MEMFILE, imem);
-  always_ff @(posedge clk) if (imem_en) imem_rdata <= imem[imem_addr[IAW+1:2]];
-  always_ff @(posedge clk) if (dmem_re) imem_q <= imem[dmem_addr[IAW+1:2]];
-  (* ram_style = "block" *) logic [31:0] dram [0:DRAM_WORDS-1];
-  wire [DAW-1:0] didx = dmem_addr[DAW+1:2];
-  always_ff @(posedge clk) begin
-    for (int i = 0; i < 4; i++)
-      if (dmem_we && dmem_addr[31] && dmem_be[i]) dram[didx][8*i +: 8] <= dmem_wdata[8*i +: 8];
-    if (dmem_re) dram_q <= dram[didx];
+  wire tx_busy;
+  logic [31:0] cycles;
+  for (genvar k = 0; k < 3; k++) begin : g_mem
+    (* ram_style = "block" *) logic [31:0] imem [0:IMEM_WORDS-1];
+    (* ram_style = "block" *) logic [31:0] dram [0:DRAM_WORDS-1];
+    logic [31:0] imem_q, dram_q;
+    logic [3:0]  sel_q;                     // region of the read in progress
+    initial $readmemh(MEMFILE, imem);
+    always_ff @(posedge clk) if (imem_en[k]) imem_rdata[k] <= imem[imem_addr[k][IAW+1:2]];
+    always_ff @(posedge clk) if (rd_en[k])   imem_q <= imem[rd_addr[k][IAW+1:2]];
+    always_ff @(posedge clk) if (rd_en[k])   dram_q <= dram[rd_addr[k][DAW+1:2]];
+    always_ff @(posedge clk)
+      for (int i = 0; i < 4; i++)
+        if (dmem_we && dmem_addr[31] && dmem_be[i]) dram[dmem_addr[DAW+1:2]][8*i +: 8] <= dmem_wdata[8*i +: 8];
+    always_ff @(posedge clk) if (rd_en[k])   sel_q <= rd_addr[k][31:28];
+    assign dmem_rdata[k] = sel_q[3] ? dram_q :
+                           sel_q[0] ? {31'd0, tx_busy} :
+                           sel_q[1] ? cycles : imem_q;
   end
 
   // ---- peripherals --------------------------------------------------------
-  logic [31:0] cycles;
   always_ff @(posedge clk) cycles <= rst ? 32'd0 : cycles + 32'd1;
   wire tx_write   = dmem_we && dmem_addr[31:28] == 4'h1 && !dmem_addr[2];
   wire done_write = dmem_we && dmem_addr[31:28] == 4'h2 && !dmem_addr[3];
@@ -56,7 +71,7 @@ module arty_soc #(
   logic [9:0] tx_shift;
   logic [3:0] tx_bits;
   logic [15:0] tx_cnt;
-  wire tx_busy     = (tx_bits != 0);
+  assign tx_busy   = (tx_bits != 0);
   assign serial_tx = tx_busy ? tx_shift[0] : 1'b1;
   always_ff @(posedge clk) begin
     if (rst) begin
@@ -73,12 +88,6 @@ module arty_soc #(
     if (rst) begin done <= 1'b0; result <= '0; end
     else if (done_write) begin done <= 1'b1; result <= dmem_wdata; end
   end
-
-  logic [3:0] sel_q;                        // region of the read in progress
-  always_ff @(posedge clk) if (dmem_re) sel_q <= dmem_addr[31:28];
-  assign dmem_rdata = sel_q[3] ? dram_q :
-                      sel_q[0] ? {31'd0, tx_busy} :
-                      sel_q[1] ? cycles : imem_q;
 
 `ifdef VERILATOR
   always @(posedge clk) if (!rst && tx_write && !tx_busy) $write("%c", dmem_wdata[7:0]);

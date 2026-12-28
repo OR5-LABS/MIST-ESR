@@ -68,12 +68,13 @@ int main(int argc, char **argv) {
   for (; n < max && !done; n++) {
     // synchronous memory: address before the edge, data after it, valid for one cycle only
     if (!t.rst && inj.step(*t.rootp, n)) t.eval();
-    uint32_t ir = t.imem_en ? rd32(t.imem_addr) : 0xDEADBEEFu, dr = t.dmem_re ? load(t.dmem_addr) : 0xDEADBEEFu;
+    uint32_t ir[3]; for (int k = 0; k < 3; k++) ir[k] = t.imem_en >> k & 1 ? rd32(t.imem_addr[k]) : 0xDEADBEEFu;
+    uint32_t dr[3]; for (int k = 0; k < 3; k++) dr[k] = t.core_dmem_re >> k & 1 ? load(t.core_dmem_addr[k]) : 0xDEADBEEFu;
     bool we = t.dmem_we && !t.rst; uint32_t da = t.dmem_addr, wd = t.dmem_wdata, be = t.dmem_be;
     if (t.retire_valid && !t.rst) { ins++; if (tf) fprintf(tf, "%08x %08x %d %08x\n", t.retire_pc, t.retire_instr, t.retire_rd_we ? t.retire_rd : 0, t.retire_rd_we ? t.retire_rd_val : 0); }
     if (t.repairing && !rep) repairs++; rep = t.repairing;
     t.clk = 1; t.eval();
-    t.imem_rdata = ir; t.dmem_rdata = dr;
+    for (int k = 0; k < 3; k++) { t.imem_rdata[k] = ir[k]; t.dmem_rdata[k] = dr[k]; }
     if (we) store(da, wd, be);
     if (cycles_div++ & 1) mtime_++;                     // one tick every two clocks
     t.irq_timer = mtime_ >= mtimecmp; t.irq_soft = sirq; t.irq_ext = eirq;

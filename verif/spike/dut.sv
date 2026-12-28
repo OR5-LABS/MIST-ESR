@@ -10,23 +10,24 @@ module dut #(parameter bit STALL = 0) (
   output logic [1:0] c_prv, output logic [31:0] c_mstatus, c_mie, c_mtvec, c_mscratch, c_mepc, c_mcause, c_mtval,
   output logic [2:0] c_mseccfg, output logic [63:0] c_pmpcfg, output logic [31:0] c_pmpaddr [0:7],
   output wire fault_unc, repairing, output wire [2:0] core_failed);
-  wire [31:0] ia, da, dw; wire ien, dre, dwe; wire [3:0] dbe; wire cv, cwe; wire [31:0] cpc, cin, cval; wire [4:0] crd;
+  // reads: one port for each core; writes voted
+  wire [2:0][31:0] ia, ra; wire [2:0] ien, re; wire [31:0] da, dw; wire dwe; wire [3:0] dbe; wire cv, cwe; wire [31:0] cpc, cin, cval; wire [4:0] crd;
   logic [31:0] mem [0:65535] /*verilator public_flat_rw*/;
   // STALL=1: every access waits a random number of cycles (none in half of the cases). Read data is there for one
   // cycle, in all others there is garbage. An access while the memory is busy is a protocol error and is not done.
-  logic [31:0] lfsr, ir, dr, iq, dq; logic busy, ip, dp; wire stall = busy;
+  logic [31:0] lfsr; logic [2:0][31:0] ir, iq, dr, dq; logic [2:0] ip, dp; logic busy; wire stall = busy;
   always_ff @(posedge clk) lfsr <= rst ? 32'h1 : {lfsr[30:0], lfsr[31] ^ lfsr[21] ^ lfsr[1] ^ lfsr[0]};
   wire wait_more = STALL && lfsr[0];
   always_ff @(posedge clk) begin
-    ir <= 32'hDEAD_BEEF; dr <= 32'hDEAD_BEEF;
-    if (rst) begin busy <= 1'b0; ip <= 1'b0; dp <= 1'b0; end
+    ir <= {3{32'hDEAD_BEEF}}; dr <= {3{32'hDEAD_BEEF}};
+    if (rst) begin busy <= 1'b0; ip <= '0; dp <= '0; end
     else if (busy) begin
-      if (ien || dre || dwe) begin $display("ACCESS WHILE THE MEMORY IS BUSY"); $stop; end
-      if (!wait_more) begin busy <= 1'b0; if (ip) ir <= iq; if (dp) dr <= dq; end
-    end else if (ien || dre || dwe) begin
-      ip <= ien; dp <= dre; iq <= mem[ia[17:2]]; dq <= mem[da[17:2]];
+      if ((|ien) || (|re) || dwe) begin $display("ACCESS WHILE THE MEMORY IS BUSY"); $stop; end
+      if (!wait_more) begin busy <= 1'b0; for (int k = 0; k < 3; k++) if (ip[k]) ir[k] <= iq[k]; for (int k = 0; k < 3; k++) if (dp[k]) dr[k] <= dq[k]; end
+    end else if ((|ien) || (|re) || dwe) begin
+      ip <= ien; dp <= re; for (int k = 0; k < 3; k++) iq[k] <= mem[ia[k][17:2]]; for (int k = 0; k < 3; k++) dq[k] <= mem[ra[k][17:2]];
       if (wait_more) busy <= 1'b1;
-      else begin if (ien) ir <= mem[ia[17:2]]; if (dre) dr <= mem[da[17:2]]; end
+      else begin for (int k = 0; k < 3; k++) if (ien[k]) ir[k] <= mem[ia[k][17:2]]; for (int k = 0; k < 3; k++) if (re[k]) dr[k] <= mem[ra[k][17:2]]; end
     end
   end
   wire trap = `C.trap, ev = !rst && cv;
@@ -43,8 +44,8 @@ module dut #(parameter bit STALL = 0) (
     if (`C.take_irq) begin pend <= 1'b1; pmip <= irq; end
     if (rst) begin pend <= 1'b0; rirq <= 1'b0; high <= '0; end
   end
-  mist_esr_tmr u_tmr (.clk, .rst, .imem_addr(ia), .imem_en(ien), .imem_rdata(ir), .mem_stall(stall),
-    .dmem_addr(da), .dmem_re(dre), .dmem_we(dwe), .dmem_be(dbe), .dmem_wdata(dw), .dmem_rdata(dr), .irq_timer(irq[0]), .irq_soft(irq[1]), .irq_ext(irq[2]),
+  mist_esr_tmr u_tmr (.clk, .rst, .imem_addr(), .imem_en(), .core_imem_addr(ia), .core_imem_en(ien), .core_dmem_addr(ra), .core_dmem_re(re), .imem_rdata(ir), .mem_stall(stall),
+    .dmem_addr(da), .dmem_re(), .dmem_we(dwe), .dmem_be(dbe), .dmem_wdata(dw), .dmem_rdata(dr), .irq_timer(irq[0]), .irq_soft(irq[1]), .irq_ext(irq[2]),
     .fault_corrected(), .fault_core(), .uncorrectable(), .fault_unc, .repairing, .core_failed,
     .retire_valid(cv), .retire_pc(cpc), .retire_instr(cin), .retire_rd_we(cwe), .retire_rd(crd), .retire_rd_val(cval));
 endmodule

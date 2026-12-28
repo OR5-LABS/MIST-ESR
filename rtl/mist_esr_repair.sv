@@ -7,7 +7,7 @@
 //          A core that does not stop within 128 cycles, or was halted by the
 //          upset itself, is reset and tried again.
 //   COPY   every register is read from the three cores, voted and written back
-//          to all of them, one every 4 cycles. mcycle stands still meanwhile.
+//          to all of them, one every 6 cycles. mcycle stands still meanwhile.
 //   RESUME all three continue together at the voted pc
 //
 // Program memory and data memory are not touched. A repair also corrects upsets
@@ -24,7 +24,7 @@
 // Only for cores with SECURE=0: privilege level and PMP locks cannot be restored
 // through the register port.
 // ============================================================================
-module mist_esr_repair #(parameter int VW = 1) (
+module mist_esr_repair #(parameter int VW = 206) (
   input  logic            clk,
   input  logic            rst,
   input  logic [VW-1:0]   o0, o1, o2,       // outputs of the cores
@@ -51,12 +51,20 @@ module mist_esr_repair #(parameter int VW = 1) (
   localparam logic [5:0] LAST = 6'd44;
 
   // ---- comparison: outputs registered, then equality registered -------------
+  // {fetch, read, write, retire, rd written, byte enables, rd, fetch address, data address, store data, pc, instruction, result}
   (* dont_touch = "true" *) logic [VW-1:0] q0, q1, q2;
+  function automatic logic [VW-1:0] used(input logic [VW-1:0] x);      // fields without meaning become 0
+    logic ie, re, we, rv, rw; logic [3:0] be; logic [4:0] rd; logic [31:0] ia, da, wd, pc, in, val;
+    {ie, re, we, rv, rw, be, rd, ia, da, wd, pc, in, val} = x;
+    rw = rv & rw;
+    used = {ie, re, we, rv, rw, be & {4{re|we}}, rd & {5{rw}}, ia & {32{ie}}, da & {32{re|we}}, wd & {32{we}},
+            pc & {32{rv}}, in & {32{rv}}, val & {32{rw}}};
+  endfunction
   logic eq01, eq02, eq12;
   always_ff @(posedge clk) begin
     q0 <= o0; q1 <= o1; q2 <= o2;
     if (rst) begin eq01 <= 1'b1; eq02 <= 1'b1; eq12 <= 1'b1; end
-    else     begin eq01 <= (q0 == q1); eq02 <= (q0 == q2); eq12 <= (q1 == q2); end
+    else     begin eq01 <= (used(q0) == used(q1)); eq02 <= (used(q0) == used(q2)); eq12 <= (used(q1) == used(q2)); end
   end
 
   typedef struct packed {
@@ -101,8 +109,8 @@ module mist_esr_repair #(parameter int VW = 1) (
   wire false_halt  = (s.st == HALT) && (s.cnt == '0) && |(halted & s.bad);
 
   // ---- register list: x0..x31, then the CSRs -------------------------------
-  wire [5:0] idx = s.cnt[7:2];
-  wire [1:0] ph  = s.cnt[1:0];               // 1: read, 3: write
+  wire [5:0] idx = s.cnt[8:3];
+  wire [2:0] ph  = s.cnt[2:0];               // 0..5; 1: read, 4: write (seen by the cores one cycle later)
   logic [11:0] regno;
   always_comb begin
     case (idx)
@@ -130,8 +138,8 @@ module mist_esr_repair #(parameter int VW = 1) (
   assign c.halt   = (s.st == HALT) || (s.st == COPY);
   assign c.resume = (s.st == RESUME);
   assign c.rst    = 1'b0;
-  assign c.valid  = (s.st == COPY) && ph[0];
-  assign c.write  = (ph == 2'd3);
+  assign c.valid  = (s.st == COPY) && (ph == 3'd1 || ph == 3'd4);
+  assign c.write  = (ph == 3'd4);
   assign c.csr    = idx[5];
   assign c.regno  = regno;
   wire [2:0] rst_now = (timeout || false_halt) ? s.bad : 3'b000;
@@ -147,9 +155,12 @@ module mist_esr_repair #(parameter int VW = 1) (
   assign ar_regno = {c2.regno, c1.regno, c0.regno};
 
   // ---- voted register value ----------------------------------------------------
-  (* dont_touch = "true" *) logic [31:0] v0, v1, v2;
-  wire [31:0] rmaj = (ar_rdata[0] & ar_rdata[1]) | (ar_rdata[0] & ar_rdata[2]) | (ar_rdata[1] & ar_rdata[2]);
-  always_ff @(posedge clk) if (ph == 2'd2) begin v0 <= rmaj; v1 <= rmaj; v2 <= rmaj; end
+  (* dont_touch = "true" *) logic [31:0] a0, a1, a2, v0, v1, v2;       // as read; voted, three times
+  wire [31:0] rmaj = (a0 & a1) | (a0 & a2) | (a1 & a2);
+  always_ff @(posedge clk) begin
+    if (ph == 3'd2) begin a0 <= ar_rdata[0]; a1 <= ar_rdata[1]; a2 <= ar_rdata[2]; end
+    if (ph == 3'd3) begin v0 <= rmaj; v1 <= rmaj; v2 <= rmaj; end
+  end
   assign ar_wdata = (v0 & v1) | (v0 & v2) | (v1 & v2);
 
   always_comb begin
@@ -180,8 +191,8 @@ module mist_esr_repair #(parameter int VW = 1) (
         end
       end
       COPY: begin
-        n.cnt = s.cnt + 10'd1;
-        if (idx == LAST && ph == 2'd3) n.st = RESUME;
+        n.cnt = s.cnt + ((ph == 3'd5) ? 10'd3 : 10'd1);
+        if (idx == LAST && ph == 3'd5) n.st = RESUME;
       end
       default: begin n.st = IDLE; n.cnt = '0; end
     endcase

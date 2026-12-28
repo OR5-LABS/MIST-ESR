@@ -32,15 +32,23 @@ module mist_esr_tmr
   input  logic              rst,
   // synchronous memories, as for the core: a cycle with imem_en or dmem_re = 1 presents an address,
   // the data is used in the next cycle
+  // Voted memory ports, timing as for one core. All writes belong here. With one instruction and one data
+  // memory, connect these and give the read data to all three cores: imem_rdata = {3{...}}, dmem_rdata = {3{...}}.
   output logic [XLEN-1:0]   imem_addr,
   output logic              imem_en,
-  input  logic [XLEN-1:0]   imem_rdata,
   output logic [XLEN-1:0]   dmem_addr,
   output logic              dmem_re,
   output logic              dmem_we,
   output logic [3:0]        dmem_be,
   output logic [XLEN-1:0]   dmem_wdata,
-  input  logic [XLEN-1:0]   dmem_rdata,
+  // Read ports of core k = element k, before the voter, for a higher clock: every core reads copies of the
+  // memories of its own. A wrong address then reaches one core only. Only for reads without side effects.
+  output logic [2:0][XLEN-1:0] core_imem_addr,
+  output logic [2:0]        core_imem_en,
+  output logic [2:0][XLEN-1:0] core_dmem_addr,
+  output logic [2:0]        core_dmem_re,
+  input  logic [2:0][XLEN-1:0] imem_rdata,
+  input  logic [2:0][XLEN-1:0] dmem_rdata,
   input  logic              irq_timer, irq_soft, irq_ext,
   input  logic              mem_stall,
   output logic              fault_corrected, // pulse: a core was outvoted (masked)
@@ -75,9 +83,9 @@ module mist_esr_tmr
   // three explicit instances (explicit names keep fault-injection paths simple);
   // dont_touch: synthesis must not merge the copies
   (* dont_touch = "true" *) mist_es_core #(.RESET_PC(RESET_PC)) u_core0 (
-    .clk(clk), .rst(rst | rep_rst[0]), .imem_addr(i_addr[0]), .imem_en(i_en[0]), .imem_rdata(imem_rdata),
+    .clk(clk), .rst(rst | rep_rst[0]), .imem_addr(i_addr[0]), .imem_en(i_en[0]), .imem_rdata(imem_rdata[0]),
     .dmem_addr(d_addr[0]), .dmem_re(d_re[0]), .dmem_we(d_we[0]), .dmem_be(d_be[0]),
-    .dmem_wdata(d_wdata[0]), .dmem_rdata(dmem_rdata),
+    .dmem_wdata(d_wdata[0]), .dmem_rdata(dmem_rdata[0]),
     .irq_timer(irq_timer), .irq_soft(irq_soft), .irq_ext(irq_ext), .mem_stall(mem_stall),
     .retire_valid(rv[0]), .retire_pc(rpc[0]), .retire_instr(rin[0]),
     .retire_rd_we(rwe[0]), .retire_rd(rrd[0]), .retire_rd_val(rval[0]),
@@ -85,9 +93,9 @@ module mist_esr_tmr
     .dbg_ar_valid(rep_valid[0]), .dbg_ar_write(rep_write[0]), .dbg_ar_csr(rep_csr[0]),
     .dbg_ar_regno(rep_regno[0]), .dbg_ar_wdata(rep_wdata), .dbg_ar_rdata(ar_rdata[0]), .dbg_ar_done());
   (* dont_touch = "true" *) mist_es_core #(.RESET_PC(RESET_PC)) u_core1 (
-    .clk(clk), .rst(rst | rep_rst[1]), .imem_addr(i_addr[1]), .imem_en(i_en[1]), .imem_rdata(imem_rdata),
+    .clk(clk), .rst(rst | rep_rst[1]), .imem_addr(i_addr[1]), .imem_en(i_en[1]), .imem_rdata(imem_rdata[1]),
     .dmem_addr(d_addr[1]), .dmem_re(d_re[1]), .dmem_we(d_we[1]), .dmem_be(d_be[1]),
-    .dmem_wdata(d_wdata[1]), .dmem_rdata(dmem_rdata),
+    .dmem_wdata(d_wdata[1]), .dmem_rdata(dmem_rdata[1]),
     .irq_timer(irq_timer), .irq_soft(irq_soft), .irq_ext(irq_ext), .mem_stall(mem_stall),
     .retire_valid(rv[1]), .retire_pc(rpc[1]), .retire_instr(rin[1]),
     .retire_rd_we(rwe[1]), .retire_rd(rrd[1]), .retire_rd_val(rval[1]),
@@ -95,9 +103,9 @@ module mist_esr_tmr
     .dbg_ar_valid(rep_valid[1]), .dbg_ar_write(rep_write[1]), .dbg_ar_csr(rep_csr[1]),
     .dbg_ar_regno(rep_regno[1]), .dbg_ar_wdata(rep_wdata), .dbg_ar_rdata(ar_rdata[1]), .dbg_ar_done());
   (* dont_touch = "true" *) mist_es_core #(.RESET_PC(RESET_PC)) u_core2 (
-    .clk(clk), .rst(rst | rep_rst[2]), .imem_addr(i_addr[2]), .imem_en(i_en[2]), .imem_rdata(imem_rdata),
+    .clk(clk), .rst(rst | rep_rst[2]), .imem_addr(i_addr[2]), .imem_en(i_en[2]), .imem_rdata(imem_rdata[2]),
     .dmem_addr(d_addr[2]), .dmem_re(d_re[2]), .dmem_we(d_we[2]), .dmem_be(d_be[2]),
-    .dmem_wdata(d_wdata[2]), .dmem_rdata(dmem_rdata),
+    .dmem_wdata(d_wdata[2]), .dmem_rdata(dmem_rdata[2]),
     .irq_timer(irq_timer), .irq_soft(irq_soft), .irq_ext(irq_ext), .mem_stall(mem_stall),
     .retire_valid(rv[2]), .retire_pc(rpc[2]), .retire_instr(rin[2]),
     .retire_rd_we(rwe[2]), .retire_rd(rrd[2]), .retire_rd_val(rval[2]),
@@ -107,24 +115,25 @@ module mist_esr_tmr
 
 
   // ---- outputs of each core as one vector ------------------------------------
-  // A field counts only while it means something (address with a request, result
-  // with a retirement): the unused values of a repaired core may differ.
+  // The comparison (mist_esr_repair.sv) ignores fields that mean nothing in a cycle, such as an address
+  // without a request: these values of a repaired core may differ.
   localparam int VW = 6*XLEN + 5 + 4 + 5;
   logic [VW-1:0] o [0:2];
   for (genvar k = 0; k < 3; k++) begin : g_out
-    wire req = d_re[k] | d_we[k];
-    assign o[k] = { i_addr[k] & {XLEN{i_en[k]}}, i_en[k], d_re[k], d_we[k], rv[k], rv[k] & rwe[k],
-                    d_addr[k]  & {XLEN{req}}, d_be[k] & {4{req}}, d_wdata[k] & {XLEN{d_we[k]}},
-                    rpc[k] & {XLEN{rv[k]}}, rin[k] & {XLEN{rv[k]}},
-                    rrd[k] & {5{rv[k] & rwe[k]}}, rval[k] & {XLEN{rv[k] & rwe[k]}} };
+    assign o[k] = { i_en[k], d_re[k], d_we[k], rv[k], rwe[k], d_be[k], rrd[k],
+                    i_addr[k], d_addr[k], d_wdata[k], rpc[k], rin[k], rval[k] };
+    assign core_imem_addr[k] = i_addr[k];
+    assign core_imem_en[k]   = i_en[k];
+    assign core_dmem_addr[k] = d_addr[k];
+    assign core_dmem_re[k]   = d_re[k];
   end
 
   // ---- bitwise majority voters (mask any single faulty core, per bit) ------
   `define MAJ3(a,b,c) (((a)&(b)) | ((a)&(c)) | ((b)&(c)))
   wire [VW-1:0] v = `MAJ3(o[0], o[1], o[2]);
   wire [XLEN-1:0] v_i_addr, v_d_addr, v_d_wd, v_rpc, v_rin, v_rval;
-  wire [3:0] v_d_be; wire [4:0] v_rrd; wire v_d_re, v_d_we, v_rv, v_rwe;
-  assign {v_i_addr, imem_en, v_d_re, v_d_we, v_rv, v_rwe, v_d_addr, v_d_be, v_d_wd, v_rpc, v_rin, v_rrd, v_rval} = v;
+  wire [3:0] v_d_be; wire [4:0] v_rrd; wire v_i_en, v_d_re, v_d_we, v_rv, v_rwe;
+  assign {v_i_en, v_d_re, v_d_we, v_rv, v_rwe, v_d_be, v_rrd, v_i_addr, v_d_addr, v_d_wd, v_rpc, v_rin, v_rval} = v;
 
   // ---- comparison, fault reporting, repair ------------------------------------
   mist_esr_repair #(.VW(VW)) u_repair (
@@ -135,7 +144,8 @@ module mist_esr_tmr
     .repairing(repairing), .core_failed(core_failed));
 
   // ---- voted retire = outputs of the system --------------------------------------
-  assign imem_addr = v_i_addr; assign dmem_addr = v_d_addr; assign dmem_re = v_d_re; assign dmem_we = v_d_we;
+  assign imem_addr = v_i_addr; assign imem_en = v_i_en;
+  assign dmem_addr = v_d_addr; assign dmem_re = v_d_re; assign dmem_we = v_d_we;
   assign dmem_be = v_d_be; assign dmem_wdata = v_d_wd;
   assign retire_valid=v_rv; assign retire_pc=v_rpc; assign retire_instr=v_rin;
   assign retire_rd_we=v_rwe; assign retire_rd=v_rrd; assign retire_rd_val=v_rval;

@@ -1,8 +1,8 @@
 // ============================================================================
 // mist_esr_tmr_soc.sv — the TMR core (mist_esr_tmr.sv) with memories.
 //
-// All memory writes come from the voted outputs; the read data is shared by the
-// three cores. The memories themselves are not protected.
+// All memory writes come from the voted outputs; each core reads
+// instructions and data through ports of its own. The memories themselves are not protected.
 // ============================================================================
 `include "mist_es_pkg.sv"
 
@@ -34,13 +34,15 @@ module mist_esr_tmr_soc
   logic [XLEN-1:0] imem [0:IMEM_WORDS-1];
   logic [XLEN-1:0] dram [0:DRAM_WORDS-1];
 
-  logic [XLEN-1:0] v_i_addr, v_d_addr, v_d_wd, imem_rdata, dmem_rdata;
-  logic            v_i_en, v_d_re, v_d_we;
+  logic [2:0][XLEN-1:0] i_addr, d_addr, imem_rdata, dmem_rdata;
+  logic [2:0]      i_en, d_re;
+  logic [XLEN-1:0] v_d_addr, v_d_wd;
+  logic            v_d_we;
   logic [3:0]      v_d_be;
 
   mist_esr_tmr u_tmr (
-    .clk(clk), .rst(rst), .imem_addr(v_i_addr), .imem_en(v_i_en), .imem_rdata(imem_rdata),
-    .dmem_addr(v_d_addr), .dmem_re(v_d_re), .dmem_we(v_d_we), .dmem_be(v_d_be), .dmem_wdata(v_d_wd), .dmem_rdata(dmem_rdata),
+    .clk(clk), .rst(rst), .imem_addr(), .imem_en(), .core_imem_addr(i_addr), .core_imem_en(i_en), .core_dmem_addr(d_addr), .core_dmem_re(d_re), .imem_rdata(imem_rdata),
+    .dmem_addr(v_d_addr), .dmem_re(), .dmem_we(v_d_we), .dmem_be(v_d_be), .dmem_wdata(v_d_wd), .dmem_rdata(dmem_rdata),
     .irq_timer(1'b0), .irq_soft(1'b0), .irq_ext(1'b0), .mem_stall(1'b0),
     .fault_corrected(fault_corrected), .fault_core(fault_core), .uncorrectable(uncorrectable), .fault_unc(fault_unc),
     .repairing(repairing), .core_failed(core_failed), .retire_valid(retire_valid), .retire_pc(retire_pc),
@@ -48,16 +50,16 @@ module mist_esr_tmr_soc
   );
 
   // ---- memory: driven by the VOTED signals; read data shared to all cores --
-  wire [$clog2(IMEM_WORDS)-1:0] imem_idx = v_i_addr[$clog2(IMEM_WORDS)+1:2];
-  always_ff @(posedge clk) if (v_i_en) imem_rdata <= imem[imem_idx];
-
+  // one read port for each core; in hardware these are three copies of each memory
+  always_ff @(posedge clk)
+    for (int k = 0; k < 3; k++) begin
+      if (i_en[k]) imem_rdata[k] <= imem[i_addr[k][$clog2(IMEM_WORDS)+1:2]];
+      if (d_re[k]) dmem_rdata[k] <= (d_addr[k] >= DRAM_BASE && d_addr[k] < DRAM_BASE + DRAM_WORDS*4) ? dram[d_addr[k][$clog2(DRAM_WORDS)+1:2]] :
+                                    (d_addr[k] < IMEM_WORDS*4) ? imem[d_addr[k][$clog2(IMEM_WORDS)+1:2]] : 32'h0;
+    end
+  // the voted writes go to all copies
   wire in_dram = (v_d_addr >= DRAM_BASE) && (v_d_addr < DRAM_BASE + DRAM_WORDS*4);
-  wire [$clog2(DRAM_WORDS)-1:0] dram_idx =
-        v_d_addr[$clog2(DRAM_WORDS)+1:2] - DRAM_BASE[$clog2(DRAM_WORDS)+1:2];
-  wire in_imem = (v_d_addr < IMEM_WORDS*4);
-  wire [$clog2(IMEM_WORDS)-1:0] imem_didx = v_d_addr[$clog2(IMEM_WORDS)+1:2];
-  always_ff @(posedge clk) if (v_d_re) dmem_rdata <= in_dram ? dram[dram_idx] :
-                                                     in_imem ? imem[imem_didx] : 32'h0;
+  wire [$clog2(DRAM_WORDS)-1:0] dram_idx = v_d_addr[$clog2(DRAM_WORDS)+1:2];
 
   logic tohost_we_r; logic [XLEN-1:0] tohost_r;
   assign tohost = tohost_r; assign tohost_we = tohost_we_r;
