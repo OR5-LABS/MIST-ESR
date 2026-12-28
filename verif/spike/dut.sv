@@ -2,15 +2,18 @@
 // instruction that finished in the previous cycle, and the state before it.
 // The trap state is read from core 0: upsets go into the other two cores only.
 `define C u_tmr.u_core0
-module dut #(parameter bit STALL = 0) (
+module dut #(parameter bit STALL = 0, parameter int SCRUB = 0) (
   input wire clk, rst, input wire [2:0] irq,      // external, software, timer
   output logic rv, output logic [31:0] rpc, rin, output logic rwe, output logic [4:0] rrd, output logic [31:0] rval,
   output logic rtrap, rirq, output logic [2:0] rmip, rimip, rhigh,   // it trapped; an interrupt was taken before it; lines: seen by it, at the interrupt, high all the time
   output logic wv, output logic [31:0] wa, wd, output logic [3:0] wb,
   output logic [1:0] c_prv, output logic [31:0] c_mstatus, c_mie, c_mtvec, c_mscratch, c_mepc, c_mcause, c_mtval,
   output logic [2:0] c_mseccfg, output logic [63:0] c_pmpcfg, output logic [31:0] c_pmpaddr [0:7],
-  output wire fault_unc, repairing, output wire [2:0] core_failed);
-  // reads: one port for each core; writes voted
+  output wire scrub_on, output wire fault_unc, repairing, output wire [2:0] core_failed);
+  // Memory without wait states: every core reads through its own port. With wait states: one memory on the
+  // voted ports. Writes are always voted.
+  wire [2:0][31:0] cia, cra; wire [2:0] cien, cre; wire [31:0] via; wire vien, vre;
+  assign ia = STALL ? {3{via}} : cia; assign ien = STALL ? {3{vien}} : cien; assign ra = STALL ? {3{da}} : cra; assign re = STALL ? {3{vre}} : cre;
   wire [2:0][31:0] ia, ra; wire [2:0] ien, re; wire [31:0] da, dw; wire dwe; wire [3:0] dbe; wire cv, cwe; wire [31:0] cpc, cin, cval; wire [4:0] crd;
   logic [31:0] mem [0:65535] /*verilator public_flat_rw*/;
   // STALL=1: every access waits a random number of cycles (none in half of the cases). Read data is there for one
@@ -44,8 +47,9 @@ module dut #(parameter bit STALL = 0) (
     if (`C.take_irq) begin pend <= 1'b1; pmip <= irq; end
     if (rst) begin pend <= 1'b0; rirq <= 1'b0; high <= '0; end
   end
-  mist_esr_tmr u_tmr (.clk, .rst, .imem_addr(), .imem_en(), .core_imem_addr(ia), .core_imem_en(ien), .core_dmem_addr(ra), .core_dmem_re(re), .imem_rdata(ir), .mem_stall(stall),
-    .dmem_addr(da), .dmem_re(), .dmem_we(dwe), .dmem_be(dbe), .dmem_wdata(dw), .dmem_rdata(dr), .irq_timer(irq[0]), .irq_soft(irq[1]), .irq_ext(irq[2]),
+  assign scrub_on = SCRUB != 0;
+  mist_esr_tmr #(.SCRUB(SCRUB)) u_tmr (.clk, .rst, .imem_addr(via), .imem_en(vien), .core_imem_addr(cia), .core_imem_en(cien), .core_dmem_addr(cra), .core_dmem_re(cre), .imem_rdata(ir), .mem_stall(stall),
+    .dmem_addr(da), .dmem_re(vre), .dmem_we(dwe), .dmem_be(dbe), .dmem_wdata(dw), .dmem_rdata(dr), .irq_timer(irq[0]), .irq_soft(irq[1]), .irq_ext(irq[2]),
     .fault_corrected(), .fault_core(), .uncorrectable(), .fault_unc, .repairing, .core_failed,
     .retire_valid(cv), .retire_pc(cpc), .retire_instr(cin), .retire_rd_we(cwe), .retire_rd(crd), .retire_rd_val(cval));
 endmodule

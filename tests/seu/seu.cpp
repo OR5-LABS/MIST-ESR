@@ -56,13 +56,13 @@ static Run run(uint64_t seed, int gmin, int gmax, int tail, const std::vector<Re
 int main(int, char **a) {
   std::ifstream f(a[1]); std::string l; while (f >> l) prog.push_back(strtoul(l.c_str(), 0, 16));
   uint64_t s0 = atoll(a[2]); int n = atoi(a[3]), g0 = atoi(a[4]), g1 = atoi(a[5]), tail = a[6] ? atoi(a[6]) : 0;
-  Run ref = run(0, 0, 0, tail, nullptr); if (!ref.done || ref.unc || ref.repairs || ref.unequal) { printf("FAIL reference run: done=%d repairs=%d unequal=%d %s\n", ref.done, ref.repairs, ref.unequal, ref.diff.c_str()); return 1; }
-  long up = 0, rep = 0, ret = 0; int bad = 0, uneq = 0, lost = 0, unc = 0, giveup = 0; int worst = 0; std::map<std::string, int> left;
+  Run ref = run(0, 0, 0, tail, nullptr); if (!ref.done || ref.unc || (ref.repairs != 0) != (SCRUB != 0) || ref.unequal) { printf("FAIL reference run: done=%d repairs=%d unequal=%d %s\n", ref.done, ref.repairs, ref.unequal, ref.diff.c_str()); return 1; }
+  long up = 0, rep = 0, ret = 0; int silent = 0, bad = 0, uneq = 0, lost = 0, unc = 0, giveup = 0; int worst = 0; std::map<std::string, int> left;
   for (int i = 0; i < n; i++) { Run o = run(s0 + i, g0, g1, tail, &ref.r); up += o.upsets; rep += o.repairs; ret += o.badcopy; if (o.cycles > worst) worst = o.cycles;
-    bool wrong = !o.done || o.tohost != ref.tohost || o.r.size() != ref.r.size(); lost += wrong; unc += o.unc; giveup += o.failed != 0; uneq += o.unequal != 0;
+    bool wrong = !o.done || o.tohost != ref.tohost || o.r.size() != ref.r.size(); lost += wrong; silent += wrong && !o.unc && !o.failed; unc += o.unc; giveup += o.failed != 0; uneq += o.unequal != 0;
     if (wrong || o.unc || o.failed || o.badcopy) { if (bad++ < 5) printf("  seed %llu: done=%d uncorrectable=%d core_failed=%d upsets=%d repairs=%d %s (last %s)\n", (unsigned long long)(s0 + i), o.done, o.unc, o.failed, o.upsets, o.repairs, o.diff.c_str(), o.last.c_str()); }
     else if (o.unequal) { std::string k; for (char ch : o.diff.substr(0, o.diff.find('['))) k += ch; left[k.substr(k.find("__DOT__") + 7)]++; } }
   printf("reference %zu instructions, %d cycles; %d runs, %ld upsets, %ld repairs (%ld left a register unequal), longest run %d cycles\n", ref.r.size(), ref.cycles, n, up, rep, ret, worst);
-  printf("wrong or unfinished %d, uncorrectable %d, core given up %d, registers still unequal at the end %d\n", lost, unc, giveup, uneq);
+  printf("wrong or unfinished %d (%d of them not reported), uncorrectable %d, core given up %d, registers still unequal at the end %d\n", lost, silent, unc, giveup, uneq);
   for (auto &k : left) printf("   left over: %s %d\n", k.first.c_str(), k.second);
   puts(lost || unc || giveup || ret ? "UPSET TEST FAIL" : "UPSET TEST PASS"); return lost || unc || giveup || ret; }

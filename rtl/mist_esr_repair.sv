@@ -11,10 +11,13 @@
 //   RESUME all three continue together at the voted pc
 //
 // Program memory and data memory are not touched. A repair also corrects upsets
-// that have not become visible yet, as long as no bit is wrong in two cores.
+// that have not become visible yet, as long as no bit is wrong in two cores. If
+// the three cores hold three different values of a register, that is reported.
 // A core that needs a fourth repair without 1024 good cycles in between is
 // marked in core_failed and stays outvoted; the other two are then compared.
 // If all three disagree, that is reported as uncorrectable, and a repair is tried.
+// A wrong bit in a register that is rarely used stays unnoticed, and a second one in another core could
+// join it. So the same repair also runs every SCRUB cycles without a fault; nothing is reported then.
 //
 // The voter masks a fault at once. The comparison is pipelined for speed: a
 // fault is reported, and its repair starts, two cycles later.
@@ -24,7 +27,10 @@
 // Only for cores with SECURE=0: privilege level and PMP locks cannot be restored
 // through the register port.
 // ============================================================================
-module mist_esr_repair #(parameter int VW = 206) (
+module mist_esr_repair #(
+  parameter int VW    = 206,
+  parameter int SCRUB = 1 << 20           // clock cycles between two repairs without a fault; 0 = none
+)(
   input  logic            clk,
   input  logic            rst,
   input  logic [VW-1:0]   o0, o1, o2,       // outputs of the cores
@@ -84,6 +90,23 @@ module mist_esr_repair #(parameter int VW = 206) (
     if (rst) begin r0 <= '0; r1 <= '0; r2 <= '0; end
     else     begin r0 <= n;  r1 <= n;  r2 <= n;  end
 
+  wire [5:0] idx = s.cnt[8:3];
+  wire [2:0] ph  = s.cnt[2:0];               // 0..5; 1: read, 4: write (seen by the cores one cycle later)
+  (* dont_touch = "true" *) logic [31:0] a0, a1, a2, v0, v1, v2;       // as read; voted, three times
+
+  // ---- time for a repair without a fault (an upset here only moves it) -------
+  logic scrub_due;
+  generate if (SCRUB != 0) begin : g_scrub
+    logic [$clog2(SCRUB+1)-1:0] left;
+    always_ff @(posedge clk) begin
+      if (rst || s.st != IDLE) left <= $bits(left)'(SCRUB);
+      else if (left != '0)     left <= left - 1'b1;
+      scrub_due <= !rst && (s.st == IDLE) && (left == '0);
+    end
+  end else begin : g_noscrub
+    assign scrub_due = 1'b0;
+  end endgenerate
+
   // ---- who disagrees ---------------------------------------------------------
   wire [2:0] outlier = {!eq02 && !eq12, !eq01 && !eq12, !eq01 && !eq02};
   wire       all_eq  = eq01 && eq02 && eq12;
@@ -98,7 +121,9 @@ module mist_esr_repair #(parameter int VW = 206) (
   assign repairing       = (s.st != IDLE);
   assign fault_corrected = !repairing && !all_eq && !none_eq && !good_differ;
   assign fault_core      = repairing ? 3'b000 : outlier;
-  assign uncorrectable   = good_differ || (!repairing && none_eq);
+  // Three different values of one register: two of them are wrong, so the vote cannot be trusted.
+  wire       reg_differ  = (s.st == COPY) && (ph == 3'd3) && (a0 != a1) && (a0 != a2) && (a1 != a2);
+  assign uncorrectable   = good_differ || (!repairing && none_eq) || reg_differ;
   assign fault_unc       = s.unc;
   assign core_failed     = s.failed;
 
@@ -109,8 +134,6 @@ module mist_esr_repair #(parameter int VW = 206) (
   wire false_halt  = (s.st == HALT) && (s.cnt == '0) && |(halted & s.bad);
 
   // ---- register list: x0..x31, then the CSRs -------------------------------
-  wire [5:0] idx = s.cnt[8:3];
-  wire [2:0] ph  = s.cnt[2:0];               // 0..5; 1: read, 4: write (seen by the cores one cycle later)
   logic [11:0] regno;
   always_comb begin
     case (idx)
@@ -155,7 +178,6 @@ module mist_esr_repair #(parameter int VW = 206) (
   assign ar_regno = {c2.regno, c1.regno, c0.regno};
 
   // ---- voted register value ----------------------------------------------------
-  (* dont_touch = "true" *) logic [31:0] a0, a1, a2, v0, v1, v2;       // as read; voted, three times
   wire [31:0] rmaj = (a0 & a1) | (a0 & a2) | (a1 & a2);
   always_ff @(posedge clk) begin
     if (ph == 3'd2) begin a0 <= ar_rdata[0]; a1 <= ar_rdata[1]; a2 <= ar_rdata[2]; end
@@ -179,6 +201,8 @@ module mist_esr_repair #(parameter int VW = 206) (
           n.bad = outlier; n.cnt = '0;
           if (outlier == s.bad && s.strikes == 2'd3) n.failed = s.failed | outlier;
           else begin n.strikes = (outlier == s.bad) ? s.strikes + 2'd1 : 2'd1; n.st = HALT; end
+        end else if (scrub_due && s.failed == 3'b000) begin
+          n.bad = 3'b000; n.strikes = 2'd0; n.cnt = '0; n.st = HALT;
         end
       end
       HALT: begin

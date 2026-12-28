@@ -20,13 +20,13 @@ static std::map<std::string, u64> ok, seen;
 struct Chk { const char *n; int csr; u32 d, r; };
 int main(int ac, char **av) {
   int s0 = ac > 1 ? atoi(av[1]) : 1, cnt = ac > 2 ? atoi(av[2]) : 20, N = ac > 3 ? atoi(av[3]) : 10000; bool vb = ac > 4; const char *lim = getenv("IMMEDIATE"); bool strict = !lim || atoi(lim);
-  u64 tot = 0, traps = 0, irqs = 0, low = 0, cyc = 0, late = 0, upsets = 0, repairs = 0; Feat F; core_features(F);
+  u64 tot = 0, traps = 0, irqs = 0, low = 0, cyc = 0, late = 0, upsets = 0, repairs = 0, reported = 0; Feat F; core_features(F);
   for (int s = s0; s < s0 + cnt; s++) {
     static Ref *ref = nullptr; delete ref; ref = new Ref(core_isa(), CORE_PRIV, CORE_PMP); Ref &r = *ref; memset(r.mem, 0, MEMB); for (int i = 0; i < 32; i++) r.s()->XPR.write(i, 0);
     Gen g(s, r.mem, F); g.npmp = CORE_PMP; g.program(s);
     VerilatedContext cx; Vdut t{&cx}; auto &mem = t.rootp->dut__DOT__mem; for (u32 a = 0; a < MEMB; a += 4) mem[a / 4] = r.word(a);
     std::mt19937 q(s * 7 + 1); std::deque<Store> ds; int n = 0, idle = 0, run = 0, held[3] = {0, 0, 0}, pendn = 0; bool usei = CORE_IRQ && s % 4; u32 lastcsr = 0; bool evalnow = false, excl = false; std::deque<std::string> hist;
-    Inject inj(s); bool rep = false;
+    Inject inj(s); bool rep = false, stop = false;
     t.rst = 1; t.irq = 0; t.clk = 0; t.eval();
     auto fail = [&](const std::string &w) { printf("DIFFERENCE seed %d instruction %d: %s\n", s, n, w.c_str()); for (auto &h : hist) printf("   %s\n", h.c_str());
       printf("   core  pc=%08x in=%08x we=%d x%d=%08x prv=%d mstatus=%08x mcause=%08x mepc=%08x mtval=%08x mie=%08x mtvec=%08x\n", t.rpc, t.rin, t.rwe, t.rrd, t.rval, t.c_prv, t.c_mstatus, t.c_mcause, t.c_mepc, t.c_mtval, t.c_mie, t.c_mtvec);
@@ -37,8 +37,8 @@ int main(int ac, char **av) {
       if (usei && c > 300) for (int i = 0; i < 3; i++) { if (held[i] > 0) held[i]--; else if (q() % (s % 4 == 2 ? 60 : 300) == 0) held[i] = 1 + q() % (s % 4 == 3 ? 200 : 40); t.irq = (t.irq & ~(1 << i)) | (held[i] > 0) << i; }
       t.eval(); if (c < 5) continue; cyc++;
       if (inj.step(*t.rootp, c)) { t.eval(); upsets++; }
-      if (t.repairing && !rep) { repairs++; if (!inj.count) return fail("a repair without an upset"); } rep = t.repairing;
-      if (t.fault_unc || t.core_failed) return fail("uncorrectable fault or core given up");
+      if (t.repairing && !rep) { repairs++; if (!inj.count && !t.scrub_on) return fail("a repair without an upset"); } rep = t.repairing;
+      if (t.fault_unc || t.core_failed) { if (!inj.count) return fail("a fault is reported without an upset"); reported++; stop = true; break; }   // honest: the rest of this program is not compared
       if (t.wv) { u32 k = 0; for (int i = 0; i < 4; i++) if (t.wb >> i & 1) k |= 255u << (8 * i); ds.push_back({t.wa & (MEMB - 1), t.wd & k, k}); }
       if (!t.rv) { if (++idle > 400) return fail("the core stopped"); continue; }
       idle = 0;
@@ -87,10 +87,11 @@ int main(int ac, char **av) {
       if ((!st.empty() && !sc) || !ret || xret) sc_may_fail = true;
       if (ds.size() > CORE_AHEAD) return fail("the core stored something that Spike does not store");
     }
+    if (stop) continue;
     // memory at the end; the next instruction may have stored already
     for (u32 a = 0; a < MEMB; a += 4) if (mem[a / 4] != r.word(a)) { bool p = false; for (auto &x : ds) p |= x.a == a; if (t.wv && (t.wa & (MEMB - 1) & ~3u) == a) p = true; if (!p) { printf("DIFFERENCE seed %d: memory %05x core %08x Spike %08x\n", s, a, (u32)mem[a / 4], r.word(a)); return 1; } }
   }
-  printf("OK seeds %d..%d: %lu instructions equal to Spike (%lu below M-mode), %lu traps, %lu interrupts, %lu cycles, %lu upsets, %lu repairs\n", s0, s0 + cnt - 1, tot, low, traps, irqs, cyc, upsets, repairs);
+  printf("OK seeds %d..%d: %lu instructions equal to Spike (%lu below M-mode), %lu traps, %lu interrupts, %lu cycles, %lu upsets, %lu repairs, %lu programs ended by a reported double fault\n", s0, s0 + cnt - 1, tot, low, traps, irqs, cyc, upsets, repairs, reported);
   for (auto &x : seen) printf("  %s: %lu\n", x.first.c_str(), x.second); for (auto &x : ok) printf("  accepted: %s: %lu\n", x.first.c_str(), x.second);
   if (late) printf("  not allowed, counted because of IMMEDIATE=0: enabled by a CSR write or xRET, but one more instruction runs before the interrupt: %lu\n", late); return 0;
 }

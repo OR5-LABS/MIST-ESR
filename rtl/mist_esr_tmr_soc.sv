@@ -12,7 +12,8 @@ module mist_esr_tmr_soc
   parameter int unsigned IMEM_WORDS = 8192,
   parameter int unsigned DRAM_WORDS = 8192,
   parameter logic [XLEN-1:0] DRAM_BASE   = 32'h8000_0000,
-  parameter logic [XLEN-1:0] TOHOST_ADDR = 32'h2000_0000
+  parameter logic [XLEN-1:0] TOHOST_ADDR = 32'h2000_0000,
+  parameter int              SCRUB       = 1 << 20
 )(
   input  logic              clk,
   input  logic              rst,
@@ -40,7 +41,7 @@ module mist_esr_tmr_soc
   logic            v_d_we;
   logic [3:0]      v_d_be;
 
-  mist_esr_tmr u_tmr (
+  mist_esr_tmr #(.SCRUB(SCRUB)) u_tmr (
     .clk(clk), .rst(rst), .imem_addr(), .imem_en(), .core_imem_addr(i_addr), .core_imem_en(i_en), .core_dmem_addr(d_addr), .core_dmem_re(d_re), .imem_rdata(imem_rdata),
     .dmem_addr(v_d_addr), .dmem_re(), .dmem_we(v_d_we), .dmem_be(v_d_be), .dmem_wdata(v_d_wd), .dmem_rdata(dmem_rdata),
     .irq_timer(1'b0), .irq_soft(1'b0), .irq_ext(1'b0), .mem_stall(1'b0),

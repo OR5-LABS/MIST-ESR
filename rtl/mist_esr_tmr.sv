@@ -26,7 +26,8 @@
 module mist_esr_tmr
   import mist_es_pkg::*;
 #(
-  parameter logic [XLEN-1:0] RESET_PC = 32'h0000_0000
+  parameter logic [XLEN-1:0] RESET_PC = 32'h0000_0000,
+  parameter int              SCRUB    = 1 << 20    // cycles between repairs without a fault, 0 = none (mist_esr_repair.sv)
 )(
   input  logic              clk,
   input  logic              rst,
@@ -136,7 +137,7 @@ module mist_esr_tmr
   assign {v_i_en, v_d_re, v_d_we, v_rv, v_rwe, v_d_be, v_rrd, v_i_addr, v_d_addr, v_d_wd, v_rpc, v_rin, v_rval} = v;
 
   // ---- comparison, fault reporting, repair ------------------------------------
-  mist_esr_repair #(.VW(VW)) u_repair (
+  mist_esr_repair #(.VW(VW), .SCRUB(SCRUB)) u_repair (
     .clk(clk), .rst(rst), .o0(o[0]), .o1(o[1]), .o2(o[2]), .halted(halted),
     .halt(rep_halt), .resume(rep_resume), .core_rst(rep_rst), .ar_valid(rep_valid), .ar_write(rep_write),
     .ar_csr(rep_csr), .ar_regno(rep_regno), .ar_wdata(rep_wdata), .ar_rdata(ar_rdata),

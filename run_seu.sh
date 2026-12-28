@@ -10,8 +10,13 @@ mkdir -p $O; "$CC" -march=rv32ima_zicsr -mabi=ilp32 -nostdlib -Wl,-Ttext=0 -Wl,-
 "${CC%gcc}objcopy" -O binary -j .text $O/work.elf $O/work.bin; python3 sw/bin2hex.py $O/work.bin $O/work.hex
 L=; for m in pkg alu branch csr decode immgen muldiv pmp regfile regfile_ecc rvc; do L="$L $K/mist_es_$m.sv"; done
 L="$L $K/mist_es_core.sv rtl/mist_esr_repair.sv rtl/mist_esr_tmr.sv rtl/mist_esr_tmr_soc.sv"
-${VERILATOR:-verilator} --cc --public-flat-rw --noassert -O3 -fno-life -Wno-fatal -Wno-lint -I$K -Irtl --top mist_esr_tmr_soc --Mdir $O/obj $L > $O/verilator.log 2>&1 || { tail -20 $O/verilator.log; exit 1; }
-python3 tests/seu/gen_targets.py $O/obj $L
-${VERILATOR:-verilator} --cc --exe --build -j "$J" --public-flat-rw --noassert -O3 -fno-life -CFLAGS "-O2 -std=c++17" -Wno-fatal -Wno-lint -I$K -Irtl --top mist_esr_tmr_soc --Mdir $O/obj $L "$PWD/tests/seu/seu.cpp" -o seu > $O/build.log 2>&1 || { grep -m10 error $O/build.log; exit 1; }
-rc=0; for j in $(seq 0 $((J-1))); do ./$O/obj/seu $O/work.hex $((1000000*j+1)) $((N/J)) $G0 $G1 1500 > $O/part$j.log 2>&1 & done
-for j in $(jobs -p); do wait $j || rc=1; done; cat $O/part*.log; exit $rc
+rc=0; O0=$O
+for SCRUB in ${SCRUB:-0 5000}; do     # clock cycles between two repairs without a fault, 0 = none
+echo "== SCRUB=$SCRUB"; O=$O0/scrub$SCRUB; mkdir -p $O
+V="${VERILATOR:-verilator} --cc --public-flat-rw --noassert -O3 -fno-life -Wno-fatal -Wno-lint -I$K -Irtl --top mist_esr_tmr_soc -GSCRUB=$SCRUB --Mdir $O/obj"
+$V $L > $O/verilator.log 2>&1 || { tail -20 $O/verilator.log; exit 1; }
+python3 tests/seu/gen_targets.py $O/obj $L > $O/targets.log
+$V --exe --build -j "$J" -CFLAGS "-O2 -std=c++17 -DSCRUB=$SCRUB" $L "$PWD/tests/seu/seu.cpp" -o seu > $O/build.log 2>&1 || { grep -m10 error $O/build.log; exit 1; }
+pids=(); for j in $(seq 0 $((J-1))); do ./$O/obj/seu $O0/work.hex $((1000000*j+1)) $((N/J)) $G0 $G1 1500 > $O/part$j.log 2>&1 & pids+=($!); done
+for p in "${pids[@]}"; do wait $p || rc=1; done; cat $O/part*.log
+done; exit $rc

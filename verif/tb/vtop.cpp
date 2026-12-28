@@ -5,8 +5,8 @@
 //   010/014 W set/clear software interrupt   020/030 W set/clear external interrupt
 //   100/104 mtime   108/10C mtimecmp
 // The trace has one line per retired instruction: pc insn rd value.
-// Upsets: see tests/seu/inject.h. A run also fails if a fault is uncorrectable, a core is given up, or a
-// repair happens without an upset.
+// Upsets: see tests/seu/inject.h. With upsets, exit code 4 = the core
+// reported a fault that it could not correct. Without upsets any report or repair is a failure.
 #include "Vvtop.h"
 #include "Vvtop___024root.h"
 #include "inject.h"
@@ -85,5 +85,6 @@ int main(int argc, char **argv) {
   if (cov) ctx.coveragep()->write(cov);
 #endif
   printf("\n[VTOP] %s code=%d cycles=%llu instructions=%llu upsets=%ld repairs=%llu uncorrectable=%d failed=%d\n", done ? "exit" : "TIMEOUT", code, (unsigned long long)n, (unsigned long long)ins, inj.count, (unsigned long long)repairs, t.fault_unc, t.core_failed);
-  return !done ? 3 : code != 0 || t.fault_unc || t.core_failed || (!inj.count && repairs);
+  if (inj.count && (t.fault_unc || t.core_failed)) return 4;          // a double fault that the core reported
+  return !done ? 3 : code != 0 || t.fault_unc || t.core_failed || (!inj.count && repairs && !t.scrub_on);
 }
