@@ -198,17 +198,7 @@ The block RAMs hold three copies of 64 KB program and 32 KB data memory.
 | Main round | 5.036 | 14.2.0 | All of this report | see section 1 |
 | Versions of Ubuntu 24.04, as on GitHub, fresh clone of `314092a` | 5.020 | 13.2 | Repository regression | 4 / 4 |
 
-## 12. Errors found and fixed
-
-| Error | Covered by | Fixed in |
-| :--- | :--- | :--- |
-| An outvoted core stayed out of step; an upset in a second core then gave a wrong result or a stop | Runs with two upsets | `c067117` |
-| Upset in the comparison registers during a repair was reported as uncorrectable | Upset test | `b15573c` |
-| No repair when all three cores disagreed | Upset test | `6234f6a` |
-| Wrong bits in rarely used registers stayed until a second upset | Spike comparison with upsets | `dd7479e` (periodic repair) |
-| Trap values and multiplier start in the scalar core | Architecture tests and Spike comparison | `ad93a95` |
-
-## 13. Reproducing the results
+## 12. Reproducing the results
 
 ```bash
 ./run_tests.sh                          # section 2: Verilator, Python and a RISC-V GCC
