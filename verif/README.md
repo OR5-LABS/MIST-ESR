@@ -2,7 +2,7 @@
 
 Runs the RISC-V Architectural Certification Tests and random programs on the TMR core (`rtl/mist_esr_tmr.sv`) in
 simulation. The architecture tests check themselves; their expected values come from the Sail reference model. They are
-directed tests, not a full verification. Results are in `results/`, with the commit they belong to.
+directed tests.
 
 | Path | Purpose |
 |---|---|
@@ -11,7 +11,7 @@ directed tests, not a full verification. Results are in `results/`, with the com
 | `act/run.sh` | Runs every compiled test and counts the results |
 | `spike/` | Random programs on the core and on Spike, compared after every instruction |
 
-The suite itself is not copied here. Needed: riscv-arch-test
+Needed: riscv-arch-test
 `ff048d2af0f435591255c37d2cd07a2f4b2b7c26` with its Python packages in an active virtual
 environment, the Sail RISC-V model 0.17.1, GCC 15 and Verilator. `$W` is a work directory on a
 file system that can execute files, `$ACT` the riscv-arch-test checkout.

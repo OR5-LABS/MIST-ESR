@@ -18,5 +18,5 @@ help:
 	@echo "MIST-ESR Build & Test Targets:"
 	@echo "  make              compile RTL & run Lockstep + TMR simulations via Verilator"
 	@echo "  make sim          run Lockstep and TMR clean and fault-injected runs"
-	@echo "  make test         run full regression check (expected.txt)"
+	@echo "  make test         run all test scripts, compare with tests/expected.txt"
 	@echo "  make clean        clean simulation artifacts"

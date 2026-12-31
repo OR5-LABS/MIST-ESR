@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Convert a little-endian flat binary into one 32-bit word per line for
-$readmemh (the layout tb_mist_esr_isa.sv loads into the unified RAM).
+$readmemh (the layout of the instruction memory).
 
 Usage: bin2hex.py in.bin out.hex
 """

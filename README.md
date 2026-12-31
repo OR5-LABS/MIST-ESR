@@ -2,174 +2,157 @@
 
 # MIST-ESR
 
+**A fault-tolerant RV32IMAC multi-cycle core with dual lockstep for fault detection and triple modular redundancy for fault masking and register repair**
+
 <p align="center">
-  <img src="https://img.shields.io/badge/ISA-RV32IMAC-green" alt="ISA"/>
-  <img src="https://img.shields.io/badge/Extensions-Dual%20Lockstep%20%2B%20TMR-purple" alt="Extensions"/>
-  <img src="https://img.shields.io/badge/Architecture-Fault--Tolerant%20%2F%20Safety-blue" alt="Architecture"/>
+  <img src="https://img.shields.io/badge/ISA-RV32IMAC-orange" alt="ISA"/>
+  <img src="https://img.shields.io/badge/Pipeline-Multi--cycle-purple" alt="Pipeline"/>
+  <img src="https://img.shields.io/badge/CoreMark%2FMHz-1.84-0969da" alt="CoreMark/MHz"/>
+  <img src="https://img.shields.io/badge/DMIPS%2FMHz-0.75-0969da" alt="DMIPS/MHz"/>
+  <img src="https://img.shields.io/badge/Artix--7-110%20MHz-0969da" alt="Artix-7 clock"/>
+  <a href="https://github.com/OR5-LABS/MIST-ESR/actions/workflows/ci.yml"><img src="https://github.com/OR5-LABS/MIST-ESR/actions/workflows/ci.yml/badge.svg" alt="CI"/></a>
   <img src="https://img.shields.io/badge/License-MIT-green" alt="License"/>
-  <a href="https://www.linkedin.com/company/open-risc-v/"><img src="https://img.shields.io/badge/LinkedIn-Follow-0077B5" alt="LinkedIn Follow"/></a>
-  <a href="https://or5.org"><img src="https://img.shields.io/badge/Visit-or5.org-brightgreen?logo=google-chrome" alt="Visit or5.org"/></a>
+  <a href="https://www.linkedin.com/company/open-risc-v/"><img src="https://img.shields.io/badge/LinkedIn-Follow-0077B5" alt="LinkedIn"/></a>
+  <a href="https://or5.org"><img src="https://img.shields.io/badge/Visit-or5.org-brightgreen" alt="or5.org"/></a>
 </p>
 
 </div>
 
-A fault-tolerant **RV32IMAC** core: two copies in lockstep detect a fault, three copies with majority voting mask it and then repair the copy that was hit.
-
-![diagram](diagram.svg)
-
----
+![Block diagram of MIST-ESR: two cores in lockstep with a comparator, and three cores with voter and register repair](diagram.svg)
 
 ## Overview
 
+MIST-ESR combines copies of one RV32IMAC core. The lockstep SoC runs two copies and reports the cycle in which their outputs differ.
+The TMR core runs three copies, takes the majority of their outputs, and then repairs the registers of the copy that disagreed while
+the memories stay as they are.
+
 | | |
 | :--- | :--- |
-| **ISA** | `RV32IMAC_Zicsr_Zifencei_Zicntr` |
-| **Microarchitecture** | Area-optimized multi-cycle FSM (`FETCH` → `EXEC` → `LOAD/MD` → `FETCH`), deterministic |
-| **Safety Redundancy** | Dual-Core Lockstep (DCLS) detection & Triple Modular Redundancy (TMR) masking |
-| **DCLS Comparator** | Comparison of fetch address, memory request and retired instruction in every cycle |
-| **Fault Reaction (DCLS)** | `lockstep_err` in the same cycle and a sticky `fault` bit; the SoC reports and does not stop the cores |
-| **TMR Voting** | 2-of-3 bitwise majority voter on all outputs |
-| **TMR Repair** | All registers are voted and rewritten in the three cores, about 280 clock cycles for each repair |
-| **Privilege Modes** | Machine (M) |
-| **Bus Interfaces** | Separate synchronous instruction and data ports with a wait input (`mist_esr_tmr`) |
-| **Debug** | RISC-V External Debug via JTAG (debug spec 0.13.2, DTM + DM) |
+| **ISA** | `RV32IMAC_Zicsr_Zifencei`, counters `cycle` and `instret` |
+| **Microarchitecture** | Multi-cycle, one instruction at a time |
+| **Lockstep** | Two cores; fetch address, memory request and retired instruction compared in every cycle |
+| **TMR** | Three cores; 2-of-3 bitwise vote on the memory and retirement outputs |
+| **Repair** | All registers voted and rewritten in the three cores, about 280 clock cycles for each repair |
+| **Privilege modes** | Machine (M) |
+| **Interrupts** | Machine timer, software and external inputs of the TMR core |
+| **Memory interface** | Separate synchronous instruction and data ports with a wait input |
+| **Debug** | JTAG debug module (debug spec 0.13.2) for the single core in `shared/`; the TMR repair uses the debug port of its cores |
 | **Target FPGA** | Digilent Arty A7-100T |
-
----
 
 ## Features
 
-- **Same instruction stream:** all copies of the core receive identical inputs, and the comparator checks every cycle
-- **Small state space:** no forwarding paths and no speculation
+- **Fault masking:** a wrong output of one core is outvoted in the same cycle; writes to memory are always voted
+- **Register repair:** `x1` to `x31`, the trap registers, the counters and the `pc` are voted and written back to all three cores
+- **Periodic repair:** the same repair runs every 2^20 clock cycles (parameter `SCRUB`) and removes wrong bits that have not reached an output
+- **Fault reports:** which core disagreed, repair in progress, core given up, no majority
+- **Protected repair logic:** its state is kept three times and voted
+- **Own read ports:** each core can read its own copy of the memories, for a high clock
 - **Plain SystemVerilog** without proprietary IP
 
----
+## Performance
 
-## Size and speed
+TMR core. Measured on the Digilent Arty A7-100T with code and data in on-chip block RAM, GCC 14.2.0. Benchmark design and commands: [fpga/arty_bench](fpga/arty_bench/).
 
-TMR core (three cores, voter and repair) on the Digilent Arty A7-100T, measured with Vivado 2023.2 and on the board.
+| Benchmark | Per MHz | At 110 MHz |
+| :--- | :---: | :---: |
+| CoreMark, `rv32im` | **1.842 CoreMark/MHz** | 202.6 CoreMark |
+| Dhrystone 2.1 | **0.752 DMIPS/MHz** | 82.7 DMIPS |
+
+## FPGA Implementation
+
+TMR core (three cores, voter, repair) in the benchmark SoC, placed and routed with AMD Vivado 2023.2 for the Artix-7 `xc7a100tcsg324-1`.
 
 | | |
+| :--- | :---: |
+| Clock | 110 MHz |
+| LUTs | 7,435 |
+| Registers | 3,518 |
+| DSP blocks | 12 |
+| Block RAM of the SoC (36 Kbit) | 72: three copies of 64 KB program and 32 KB data memory |
+
+## Verification
+
+| Method | Result |
 | :--- | :--- |
-| **Clock** | 110 MHz |
-| **CoreMark** | 1.841 CoreMark/MHz (202.6 at 110 MHz) |
-| **Dhrystone** | 0.751 DMIPS/MHz (82.6 DMIPS at 110 MHz) |
-| **LUTs / flip-flops / DSP** | 7,435 / 3,518 / 12 |
-| **Block RAM** | three copies of the memories, one for each core |
+| RISC-V architecture tests, Sail reference | **145 / 145** |
+| Random programs compared with Spike | 40,000,000 instructions, 0 differences |
+| Random programs compared with Spike, with 58,587 register upsets | 29,625,007 instructions, 0 unreported differences |
+| Upset test: 24,000 runs with 114,571 register upsets | 51,488 repairs, 0 wrong results |
 
-Test methods and results: **[tests.md](tests.md)**
+Full report: [tests.md](tests.md)
 
----
+## Getting Started
 
-## Requirements
+### Requirements
 
 | Tool | Version | Purpose |
 | :--- | :--- | :--- |
-| **Verilator** | 5.018 or later | Cycle-accurate RTL simulation |
-| **Icarus Verilog** | 12.0 or later | Core simulation (`iverilog` / `vvp`) |
-| **Python** | 3.10 or later | Test-program builders and co-simulation |
-| **RISC-V GCC** | 13.0 or later (`riscv-none-elf-*` or `riscv64-unknown-elf-*`) | Compiling firmware and test programs |
-| **Vivado** | 2023.2 *(optional)* | FPGA builds |
+| Verilator | 5.020 or later | Simulation |
+| Python | 3.10 or later | Test-program builders |
+| RISC-V GCC | 13.2 or later, `riscv-none-elf-*` or `riscv64-unknown-elf-*` | Test programs and firmware |
+| Vivado | 2023.2 | FPGA builds |
 
-Set `RISCV_TC=/path/to/toolchain/bin` to point at a non-`PATH` toolchain.
+`RISCV_TC=/path/to/toolchain/bin` selects a toolchain that is not on `PATH`.
 
----
-
-## Build & Test
+### Build and test
 
 ```bash
-./build.sh sim        # lockstep and TMR, without and with an injected fault
-./run_seu.sh          # random upsets in every register of the TMR cores and the repair logic
-./build.sh clean      # remove build and simulation artifacts
-./run_tests.sh        # full regression battery checked against tests/expected.txt
+./build.sh sim        # lockstep and TMR, without and with a forced fault
+./run_debug.sh        # JTAG debugging of the core
+./run_rvfi.sh         # retirement trace of both lockstep cores
+./run_seu.sh          # random upsets in the registers of the TMR cores and the repair logic
+./run_tests.sh        # all of these, compared with tests/expected.txt
+./build.sh clean      # remove simulation files
 ```
 
-`make` runs the smoke test; `make help` lists the shortcuts for the other scripts.
+## Integration
 
----
+Top modules: `rtl/mist_esr_tmr.sv` (TMR core with the ports of one core), `rtl/mist_esr_tmr_soc.sv` (with memories) and
+`rtl/mist_esr_soc.sv` (lockstep, with memories). Parameters of the TMR core: `RESET_PC` (default 0) and `SCRUB` (default 2^20 cycles, 0 = no periodic repair).
 
-## Fault Tolerance & Safety Diagnostics
+| Signal | Module | Meaning |
+| :--- | :--- | :--- |
+| `lockstep_err`, `fault` | Lockstep | The outputs of the two cores differ; pulse and sticky bit |
+| `fault_corrected`, `fault_core` | TMR | A core was outvoted, and which one |
+| `repairing` | TMR | The cores are stopped for a repair |
+| `core_failed` | TMR | A core needed a fourth repair without 1,024 good cycles in between; it stays outvoted |
+| `uncorrectable`, `fault_unc` | TMR | The cores have no majority; pulse and sticky bit |
 
-### Dual-Core Lockstep (DCLS) Comparator Signals
-
-The comparator samples signals continuously every rising clock edge:
-
-```verilog
-wire req0 = d_re0 | d_we0;
-assign lockstep_err = !rst && (
-    (i_en0 != i_en1) || (d_re0 != d_re1) || (d_we0 != d_we1) || (rv0 != rv1) ||
-    (i_en0 && i_addr0 != i_addr1) || (req0 && (d_addr0 != d_addr1 || d_be0 != d_be1)) || (d_we0 && d_wdata0 != d_wdata1) ||
-    (rv0 && (rpc0 != rpc1 || rin0 != rin1 || rwe0 != rwe1)) || (rv0 && rwe0 && (rrd0 != rrd1 || rval0 != rval1)));
-```
-
-### Triple Modular Redundancy (TMR): vote and repair
-
-For each output bit `S`, the voted output `V` is
-
-$$V = (S_0 \land S_1) \lor (S_1 \land S_2) \lor (S_0 \land S_2)$$
-
-so a fault in one core does not reach the memory or the retirement port. Voting alone leaves that core out of
-step, and a later fault in a second core would then have no majority. `rtl/mist_esr_repair.sv` therefore
-repairs it at once:
-
-1. All three cores halt at their next instruction boundary.
-2. Every register (`x1` to `x31`, the trap registers, the counters and the `pc`) is read from the three cores,
-   voted, and written back to all of them. The program and data memories are not used.
-3. The three cores continue together.
-
-| Signal | Meaning |
-| :--- | :--- |
-| `fault_corrected`, `fault_core` | A core disagreed and was outvoted; which one (two cycles later) |
-| `repairing` | The cores are stopped for a repair |
-| `core_failed` | A core needed a fourth repair without 1,024 good cycles in between: it stays outvoted, the other two are compared |
-| `uncorrectable`, `fault_unc` | No majority (pulse, sticky) |
-
-The state of the repair logic itself is kept three times and voted.
-
-Limits:
-
-- An upset in a register is repaired when it first changes an output, or by the periodic repair (parameter `SCRUB`,
-  every 2^20 clock cycles by default). Two hidden upsets in different cores at the same time can exceed the design:
-  most such cases are reported as uncorrectable, but not all, because two faulty cores can agree with each other.
-- The voter, the comparators, the clock, the reset and the memories are single; the memories have no error correction.
-- The cores are built with `SECURE=0` (Machine mode only). User mode and PMP state cannot be restored by a repair.
-- The cores stand still for about 280 cycles in each repair, also in the periodic ones, so an interrupt can be served that much later.
-- No safety certification (ISO 26262, IEC 61508, DO-254) has been done.
-
-### Memory Map
-
-| Address Range | Size | Access | Description |
+| Address of the SoCs | Size | Access | Use |
 | :--- | :---: | :---: | :--- |
-| `0x0000_0000 – 0x0000_7FFF` | 32 KB | R | Instruction memory (readable as data) |
+| `0x0000_0000` | 32 KB | R | Instruction memory, readable as data |
 | `0x2000_0000` | 4 B | W | `tohost` simulation mailbox |
-| `0x8000_0000 – 0x8000_7FFF` | 32 KB | R/W | Data memory |
+| `0x8000_0000` | 32 KB | R/W | Data memory |
 
-The SoCs have no interrupt sources; the TMR core `rtl/mist_esr_tmr.sv` has interrupt inputs.
-
----
+Comparator, vote and repair sequence: [docs/design-notes.md](docs/design-notes.md).
 
 ## Repository Layout
 
 ```
 MIST-ESR/
 ├── rtl/
-│   ├── mist_esr_soc.sv         Dual-Core Lockstep (DCLS) safety SoC
 │   ├── mist_esr_tmr.sv         three cores, voter and repair, with the ports of one core
-│   ├── mist_esr_repair.sv      repair controller
+│   ├── mist_esr_repair.sv      comparison and repair controller
 │   ├── mist_esr_tmr_soc.sv     the TMR core with memories
-│   └── mist_esr_isa_soc.sv     lockstep SoC used for ISA evaluation
-├── shared/                     MIST-ES core with atomics, and its cells
-├── tb/                         testbenches (lockstep + SEU injection, TMR voting, ISA driver)
+│   ├── mist_esr_soc.sv         dual lockstep SoC
+│   └── mist_esr_isa_soc.sv     lockstep SoC with one memory for code and data
+├── shared/mist_es/rtl/         MIST-ES core with atomics, and its units
+├── tb/                         testbenches: lockstep, TMR, debug, retirement trace
 ├── tests/                      expected results, random upset test (seu/)
-├── fpga/                       benchmark SoC for the Arty A7-100T
-├── verif/                      architecture tests and comparison with Spike on the TMR core
-├── programs/                   assembly test builders
-├── sw/                         firmware, binary-to-hex utilities, linker script
-└── tools/                      toolchain scripts (bin2hex.py)
+├── verif/                      architecture tests and comparison with Spike
+├── fpga/arty_bench/            benchmark SoC for the Arty A7-100T
+├── docs/                       design notes
+├── programs/                   builder of the smoke test
+└── sw/, tools/                 bin2hex.py: binary to hex file
 ```
 
----
+## Documentation
+
+- [tests.md](tests.md): test report
+- [docs/design-notes.md](docs/design-notes.md): microarchitecture, comparison, vote and repair
+- [verif/README.md](verif/README.md): architecture tests and comparison with Spike
+- [fpga/arty_bench/README.md](fpga/arty_bench/README.md): benchmarks on the board
 
 ## License
 
-Released under the [MIT License](LICENSE) — free for commercial, research, and academic use.
+Released under the [MIT License](LICENSE).

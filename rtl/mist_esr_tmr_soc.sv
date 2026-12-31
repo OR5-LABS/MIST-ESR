@@ -2,7 +2,7 @@
 // mist_esr_tmr_soc.sv — the TMR core (mist_esr_tmr.sv) with memories.
 //
 // All memory writes come from the voted outputs; each core reads
-// instructions and data through ports of its own. The memories themselves are not protected.
+// instructions and data through ports of its own.
 // ============================================================================
 `include "mist_es_pkg.sv"
 

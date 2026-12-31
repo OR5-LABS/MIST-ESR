@@ -4,10 +4,9 @@
 //
 // Where the dual-core lockstep SoC only *detects* divergence, TMR *corrects* it:
 // three identical MIST-ES cores run the same stream, and a bitwise majority
-// voter (a&b)|(a&c)|(b&c) on every core output produces the system output. A
-// single faulty core is outvoted on every bit, so memory and retire stay
-// correct and the program keeps running through the fault — the basis of
-// high-integrity fault tolerance. The interrupt lines and mem_stall must be
+// voter (a&b)|(a&c)|(b&c) on the memory and retirement outputs produces the system
+// output. A single faulty core is outvoted on every bit, so memory and retire stay
+// correct and the program continues after the repair. The interrupt lines and mem_stall must be
 // synchronous to clk: all cores have to see a change in the same cycle.
 //
 // Repair: on a disagreement rtl/mist_esr_repair.sv halts all three cores at the

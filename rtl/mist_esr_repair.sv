@@ -24,8 +24,8 @@
 // The state and the copied value are kept three times and voted; every core has
 // control signals from registers of its own. So an upset in here is masked, or
 // reaches one core only, which is then repaired.
-// Only for cores with SECURE=0: privilege level and PMP locks cannot be restored
-// through the register port.
+// For cores with SECURE=0, whose whole register state is reached through the
+// register port.
 // ============================================================================
 module mist_esr_repair #(
   parameter int VW    = 174,

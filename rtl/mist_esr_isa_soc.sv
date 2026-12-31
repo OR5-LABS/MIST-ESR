@@ -1,12 +1,10 @@
 // ============================================================================
-// mist_esr_isa_soc.sv — LOCKSTEP SoC used by run_isa.sh to run the official
-// riscv-tests on MIST-ESR.
+// mist_esr_isa_soc.sv — LOCKSTEP SoC with one memory for code and data.
 //
 // Same dual-core lockstep arrangement as mist_esr_soc.sv (two identical
 // MIST-ES cores, cycle-by-cycle comparator, sticky `fault`); the only
 // difference is the memory map: one unified read/write RAM at 0x8000_0000
-// holding code and data together, which is what the riscv-tests environment
-// expects (see third_party/compliance/env/link.ld). Reset vector = 0x8000_0000
+// holding code and data together, the usual layout of riscv-tests. Reset vector = 0x8000_0000
 // and the tohost watch stays at 0x2000_0000.
 // ============================================================================
 `include "mist_es_pkg.sv"

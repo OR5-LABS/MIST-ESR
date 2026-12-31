@@ -3,9 +3,8 @@
 //
 // MIST-ES is a tiny, area-optimized core: one instruction
 // at a time through a small FSM — no pipeline, no forwarding, no hazard logic.
-// It trades throughput for minimal area and trivially-provable correctness, and
-// uses pre-verified leaf cells (ALU, multiply/divide, register file,
-// CSR file).
+// It trades throughput for a small area and simple control. The ALU, multiply/divide
+// unit, register file and CSR file are modules of their own.
 //
 //   FETCH -> EXEC -> { (alu/branch/jump/store/csr/system) -> FETCH
 //                      (load)   -> LOAD -> FETCH
@@ -23,7 +22,7 @@
 // extra state. Traps, MRET, interrupts and reset go through REQ, which presents pc.
 // With SECURE=1 loads and stores have one more state (MEM) for the PMP check, from registers.
 //
-// Verified against the golden RV32IM ISA model.
+// Tests and their results: tests.md.
 // ============================================================================
 `include "mist_es_pkg.sv"
 
@@ -32,9 +31,9 @@ module mist_es_core
 #(
   parameter logic [XLEN-1:0] RESET_PC = 32'h0000_0000,
   // SECURE=1 adds User mode + 8-region PMP for M/U memory isolation.
-  // Default 0 keeps the minimal machine-mode-only footprint (byte-identical).
+  // Default 0: Machine mode only, without this logic.
   parameter bit SECURE = 1'b0,
-  // LR/SC and AMO instructions; not available together with SECURE (no PMP check of them)
+  // LR/SC and AMO instructions, with SECURE=0
   parameter bit ATOMIC = 1'b1
 )(
   input  logic              clk,
@@ -80,8 +79,8 @@ module mist_es_core
   output logic              dbg_ar_done     // 1-cycle completion pulse
 `ifdef RISCV_FORMAL
   ,
-  // RISC-V Formal Interface (riscv-formal). Sampled when rvfi_valid=1. Lets the
-  // standard riscv-formal checker prove ISA conformance.
+  // RISC-V Formal Interface (riscv-formal). Sampled when rvfi_valid=1. It has the
+  // signals that riscv-formal needs; the test benches use it as a trace.
   // Enabled only under -DRISCV_FORMAL (no synthesis cost).
   output logic              rvfi_valid,
   output logic [63:0]       rvfi_order,
@@ -229,7 +228,7 @@ module mist_es_core
     assign rf_dbg = rd1;
   end endgenerate
 
-  // ---- decode (shared base RV32IMC decoder leaf cell) ----------------------
+  // ---- decode (mist_es_decode.sv) ----------------------
   alu_op_e   d_alu_op;  br_op_e  d_br_op;  md_op_e d_md_op;  wb_sel_e d_wb_sel;
   logic d_use_pc, d_use_imm, d_reg_we, d_mem_re, d_mem_we, d_mem_unsigned;
   logic [1:0] d_mem_width;
