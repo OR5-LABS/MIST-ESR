@@ -1,6 +1,6 @@
 # MIST-ESR test report
 
-All results belong to RTL commit `780bcfc`; later commits change tests, documents and comments.
+All results belong to RTL commit `780bcfc`; later commits change tests, documents, comments, the ID register `marchid`, which reads zero, and the debug module outside the core.
 
 An *upset* is one register bit that flips at a random time. A *reported double fault* is a case of two wrong cores that the design
 reports (`uncorrectable`, or a core given up).
@@ -29,7 +29,7 @@ Unless a section says otherwise, the tests run on the TMR core `rtl/mist_esr_tmr
 | Script | Design | What it checks | PASS lines | Result |
 | :--- | :--- | :--- | :---: | :---: |
 | `build.sh` | Lockstep and TMR SoC | Four runs of the smoke program, see section 3 | 4 | pass |
-| `run_debug.sh` | Single core with JTAG module | Halt, resume, register, CSR and memory access, single step | 2 | pass |
+| `run_debug.sh` | Single core with JTAG module | Halt, resume, register, CSR and memory access, block access, error reports, single step | 2 | pass |
 | `run_rvfi.sh` | Lockstep SoC | Consistency of the retirement trace; both cores retire the same stream | 2 | pass |
 | `run_seu.sh` | TMR SoC | 400 runs with random upsets without and 400 with the periodic repair | 4 | pass |
 
